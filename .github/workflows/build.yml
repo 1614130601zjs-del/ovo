@@ -705,7 +705,7 @@ jobs:
               anchor = "    function addActivity(activity) {\n"
               if s.count(anchor) != 1:
                   sys.exit("补丁失败：找不到唯一的 addActivity，脚本版本可能已变化")
-              s = s.replace(anchor, BLOCK + anchor + "        __ovoNote(activity);\n")
+              s = s.replace(anchor, BLOCK + anchor + "        __ovoNote(activity);\n        __ovoReport();\n")
               open(sys.argv[2], "w", encoding="utf-8").write(s)
               print("OK:", sys.argv[2])
 
