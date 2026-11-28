@@ -77,43 +77,7 @@ jobs:
               implementation 'androidx.webkit:webkit:1.11.0'
           }
           __OVO_EOF__
-          mkdir -p app/src/main/res/drawable app/src/main/res/mipmap-anydpi-v26
-          cat > app/src/main/res/drawable/ovo_icon.xml <<'__OVO_EOF__'
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="108dp"
-              android:height="108dp"
-              android:viewportWidth="108"
-              android:viewportHeight="108">
-              <path android:fillColor="#42FFFFFF" android:strokeColor="#DFFFFFFF" android:strokeWidth="1.3"
-                  android:pathData="M34,9 H74 A25,25 0,0 1,99 34 V74 A25,25 0,0 1,74 99 H34 A25,25 0,0 1,9 74 V34 A25,25 0,0 1,34 9 Z"/>
-              <path android:fillColor="#16FFFFFF"
-                  android:pathData="M13,34 Q13,13 34,13 H74 Q95,13 95,34 V43 Q54,28 13,48 Z"/>
-              <path android:fillColor="#FFFFFFFF" android:pathData="M35,46 A10.5,10.5 0,1 0,35 46 Z"/>
-              <path android:fillColor="#FFFFFFFF" android:pathData="M73,46 A10.5,10.5 0,1 0,73 46 Z"/>
-              <path android:fillColor="#FFFFFFFF" android:pathData="M31,42 A3,3 0,1 0,31 42 Z"/>
-              <path android:fillColor="#FFFFFFFF" android:pathData="M69,42 A3,3 0,1 0,69 42 Z"/>
-              <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5.6" android:strokeLineCap="round"
-                  android:strokeLineJoin="round" android:fillColor="#00000000"
-                  android:pathData="M46,60 Q54,72 62,60"/>
-          </vector>
-          __OVO_EOF__
-          cat > app/src/main/res/drawable/ovo_icon_bg.xml <<'__OVO_EOF__'
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <gradient android:angle="135" android:startColor="#D9D9D9" android:centerColor="#B8B8B8" android:endColor="#929292"/>
-          </shape>
-          __OVO_EOF__
-          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'__OVO_EOF__'
-          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@drawable/ovo_icon_bg"/>
-              <foreground android:drawable="@drawable/ovo_icon"/>
-          </adaptive-icon>
-          __OVO_EOF__
-          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml <<'__OVO_EOF__'
-          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@drawable/ovo_icon_bg"/>
-              <foreground android:drawable="@drawable/ovo_icon"/>
-          </adaptive-icon>
-          __OVO_EOF__
+          mkdir -p app/src/main
           cat > app/src/main/AndroidManifest.xml <<'__OVO_EOF__'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -128,8 +92,6 @@ jobs:
               <application
                   android:allowBackup="false"
                   android:label="OVO"
-                  android:icon="@mipmap/ic_launcher"
-                  android:roundIcon="@mipmap/ic_launcher_round"
                   android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
                   <activity
@@ -304,6 +266,233 @@ jobs:
           }
           __OVO_EOF__
           mkdir -p app/src/main/java/dev/ovo/executor
+          cat > app/src/main/java/dev/ovo/executor/StatusCard.java <<'__OVO_EOF__'
+          package dev.ovo.executor;
+
+          import android.content.Context;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
+          import android.text.SpannableStringBuilder;
+          import android.text.Spanned;
+          import android.text.TextUtils;
+          import android.text.style.ForegroundColorSpan;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.widget.FrameLayout;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+
+          import org.json.JSONObject;
+
+          import java.text.SimpleDateFormat;
+          import java.util.Date;
+          import java.util.Locale;
+
+          /** 点悬浮点弹出的状态小卡片（只看，不用跳进 App） */
+          public final class StatusCard {
+              private StatusCard() {}
+
+              private static final int FG = 0xFF18181B;
+              private static final int MUTED = 0xFF6B6B76;
+              private static final int GREEN = 0xFF15803D;
+              private static final int GREEN_BG = 0xFFE8F3EC;
+              private static final int RED = 0xFFDC2626;
+              private static final int RED_BG = 0xFFFCE8E8;
+              private static final int BLUE = 0xFF2563EB;
+              private static final int GRAY_BG = 0xFFEFEFF1;
+
+              public static View build(final Context ctx, JSONObject snap, String message, int topMarginPx,
+                                       final Runnable onOpenApp, final Runnable onClose) {
+                  final float d = ctx.getResources().getDisplayMetrics().density;
+
+                  FrameLayout root = new FrameLayout(ctx);
+                  root.setBackgroundColor(0x66000000);
+                  root.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          onClose.run();
+                      }
+                  });
+
+                  LinearLayout card = new LinearLayout(ctx);
+                  card.setOrientation(LinearLayout.VERTICAL);
+                  int pad = (int) (16 * d);
+                  card.setPadding(pad, pad, pad, (int) (8 * d));
+                  GradientDrawable bg = new GradientDrawable();
+                  bg.setColor(0xFFFFFFFF);
+                  bg.setCornerRadius(16 * d);
+                  card.setBackground(bg);
+                  card.setClickable(true);
+
+                  int width = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - (int) (32 * d), (int) (380 * d));
+                  FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(width,
+                          ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+                  clp.topMargin = topMarginPx;
+                  root.addView(card, clp);
+
+                  if (message != null || snap == null) {
+                      card.addView(text(ctx, message == null ? "没有拿到状态" : message, 15, FG, false));
+                  } else {
+                      fill(ctx, card, snap, d);
+                  }
+
+                  // 按钮行
+                  LinearLayout buttons = new LinearLayout(ctx);
+                  buttons.setOrientation(LinearLayout.HORIZONTAL);
+                  buttons.setGravity(Gravity.END);
+                  TextView close = text(ctx, "关闭", 14, MUTED, false);
+                  close.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (10 * d));
+                  close.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          onClose.run();
+                      }
+                  });
+                  TextView open = text(ctx, "回到 App", 14, BLUE, true);
+                  open.setPadding((int) (12 * d), (int) (10 * d), (int) (6 * d), (int) (10 * d));
+                  open.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          onOpenApp.run();
+                      }
+                  });
+                  buttons.addView(close);
+                  buttons.addView(open);
+                  LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  blp.topMargin = (int) (4 * d);
+                  card.addView(buttons, blp);
+                  return root;
+              }
+
+              private static void fill(Context ctx, LinearLayout card, JSONObject snap, float d) {
+                  String kind = snap.optString("kind", "offline");
+                  JSONObject running = snap.optJSONObject("running");
+                  JSONObject last = snap.optJSONObject("last");
+
+                  // 当前状态行
+                  String stateText;
+                  int stateColor = MUTED;
+                  if (running != null) {
+                      int n = running.optInt("count", 1);
+                      stateText = "● 正在输出" + (n > 1 ? " ×" + n : "") + " · 已运行 " + formatSeconds(running.optDouble("seconds", 0));
+                      stateColor = GREEN;
+                  } else if ("success".equals(kind)) {
+                      stateText = "✓ 刚完成，等你回去查看";
+                      stateColor = GREEN;
+                  } else if ("error".equals(kind)) {
+                      stateText = "✕ 出错了，等你回去查看";
+                      stateColor = RED;
+                  } else if ("idle".equals(kind)) {
+                      stateText = "没在输出";
+                  } else {
+                      stateText = "未连接";
+                  }
+                  TextView stateView = text(ctx, stateText, 14, stateColor, true);
+                  card.addView(stateView, lp(0, 0, 0, (int) (10 * d)));
+
+                  if (last == null) {
+                      card.addView(text(ctx, "还没有请求记录", 14, MUTED, false));
+                      return;
+                  }
+
+                  boolean ok = "success".equals(last.optString("result"));
+                  String model = last.optString("model", "");
+                  if (model.isEmpty()) model = "（未知模型）";
+
+                  // 第一行：模型 + 成功/失败
+                  LinearLayout row1 = row(ctx);
+                  TextView modelView = text(ctx, model, 17, FG, true);
+                  modelView.setSingleLine(true);
+                  modelView.setEllipsize(TextUtils.TruncateAt.END);
+                  row1.addView(modelView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                  row1.addView(pill(ctx, ok ? "成功" : "失败", ok ? GREEN : RED, ok ? GREEN_BG : RED_BG, d));
+                  card.addView(row1);
+
+                  // 第二行：时间 + 流式/非流
+                  LinearLayout row2 = row(ctx);
+                  long at = last.optLong("at", 0);
+                  String time = at > 0 ? new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date(at)) : "--:--:--";
+                  row2.addView(text(ctx, time, 15, MUTED, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                  row2.addView(pill(ctx, last.optBoolean("stream") ? "流式" : "非流", FG, GRAY_BG, d));
+                  card.addView(row2, lp(0, (int) (6 * d), 0, 0));
+
+                  // 第三行：token + 耗时
+                  LinearLayout row3 = row(ctx);
+                  long in = last.optLong("inputTokens", -1);
+                  long out = last.optLong("outputTokens", -1);
+                  SpannableStringBuilder sb = new SpannableStringBuilder();
+                  if (in >= 0) append(sb, "↑ " + String.format(Locale.US, "%,d", in), BLUE);
+                  if (out >= 0) {
+                      if (sb.length() > 0) sb.append("   ");
+                      append(sb, "↓ " + String.format(Locale.US, "%,d", out), GREEN);
+                  }
+                  TextView tokens = text(ctx, "", 16, FG, false);
+                  tokens.setText(sb);
+                  row3.addView(tokens, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                  double ms = last.optDouble("durationMS", -1);
+                  if (ms >= 0) row3.addView(text(ctx, ms < 1000 ? Math.round(ms) + " ms" : String.format(Locale.US, "%.2f s", ms / 1000.0), 15, FG, false));
+                  card.addView(row3, lp(0, (int) (10 * d), 0, 0));
+
+                  if (!ok) {
+                      String msg = last.optString("message", "");
+                      if (!msg.isEmpty()) {
+                          TextView err = text(ctx, msg, 13, RED, false);
+                          err.setMaxLines(4);
+                          err.setEllipsize(TextUtils.TruncateAt.END);
+                          card.addView(err, lp(0, (int) (8 * d), 0, 0));
+                      }
+                  }
+              }
+
+              private static String formatSeconds(double s) {
+                  long sec = Math.round(s);
+                  if (sec < 60) return sec + " 秒";
+                  return (sec / 60) + " 分 " + (sec % 60) + " 秒";
+              }
+
+              private static void append(SpannableStringBuilder sb, String s, int color) {
+                  int start = sb.length();
+                  sb.append(s);
+                  sb.setSpan(new ForegroundColorSpan(color), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+              }
+
+              private static LinearLayout row(Context ctx) {
+                  LinearLayout r = new LinearLayout(ctx);
+                  r.setOrientation(LinearLayout.HORIZONTAL);
+                  r.setGravity(Gravity.CENTER_VERTICAL);
+                  return r;
+              }
+
+              private static LinearLayout.LayoutParams lp(int l, int t, int r, int b) {
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  p.setMargins(l, t, r, b);
+                  return p;
+              }
+
+              private static TextView text(Context ctx, String s, float sp, int color, boolean bold) {
+                  TextView tv = new TextView(ctx);
+                  tv.setText(s);
+                  tv.setTextSize(sp);
+                  tv.setTextColor(color);
+                  if (bold) tv.setTypeface(Typeface.DEFAULT_BOLD);
+                  return tv;
+              }
+
+              private static TextView pill(Context ctx, String s, int fg, int bgColor, float d) {
+                  TextView tv = text(ctx, s, 13, fg, true);
+                  tv.setPadding((int) (12 * d), (int) (5 * d), (int) (12 * d), (int) (5 * d));
+                  GradientDrawable bg = new GradientDrawable();
+                  bg.setColor(bgColor);
+                  bg.setCornerRadius(10 * d);
+                  tv.setBackground(bg);
+                  return tv;
+              }
+          }
+          __OVO_EOF__
+          mkdir -p app/src/main/java/dev/ovo/executor
           cat > app/src/main/java/dev/ovo/executor/OverlayService.java <<'__OVO_EOF__'
           package dev.ovo.executor;
 
@@ -324,6 +513,10 @@ jobs:
           import android.view.MotionEvent;
           import android.view.View;
           import android.view.WindowManager;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebView;
+
+          import org.json.JSONObject;
 
           /** 前台服务：保活 + 显示悬浮状态点 */
           public class OverlayService extends Service {
@@ -334,6 +527,7 @@ jobs:
               private BallView ball;
               private WindowManager.LayoutParams lp;
               private PowerManager.WakeLock wakeLock;
+              private View cardRoot;
 
               private float downX, downY;
               private int startX, startY;
@@ -436,11 +630,7 @@ jobs:
                                   if (moved) {
                                       sp.edit().putInt("x", lp.x).putInt("y", lp.y).apply();
                                   } else {
-                                      Intent i = new Intent(OverlayService.this, MainActivity.class);
-                                      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                                              | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                                              | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                                      startActivity(i);
+                                      onBallTap();
                                   }
                                   return true;
                               default:
@@ -463,7 +653,105 @@ jobs:
                   });
               }
 
+              private void openApp() {
+                  hideCard();
+                  Intent i = new Intent(this, MainActivity.class);
+                  i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                          | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                          | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                  startActivity(i);
+              }
+
+              /** 点悬浮点：当场向网页取最新状态，弹小卡片，不跳转 */
+              private void onBallTap() {
+                  if (cardRoot != null) {
+                      hideCard();
+                      return;
+                  }
+                  WebView web = MainActivity.webRef;
+                  if (web == null) {
+                      showCard(null, "网页没有在运行（App 可能已被系统回收）。点「回到 App」重新打开。");
+                      return;
+                  }
+                  web.evaluateJavascript(
+                          "(function(){try{return window.__pgSnapshot?window.__pgSnapshot():null}catch(e){return null}})()",
+                          new ValueCallback<String>() {
+                              @Override
+                              public void onReceiveValue(String value) {
+                                  JSONObject snap = null;
+                                  try {
+                                      if (value != null && !"null".equals(value)) snap = new JSONObject(value);
+                                  } catch (Exception ignored) {
+                                  }
+                                  if (snap == null) {
+                                      showCard(null, "页面还没加载好，或脚本还没启动。");
+                                      return;
+                                  }
+                                  // 顺手校正悬浮点（后台时消息可能晚到）
+                                  StatusHub.set(snap.optString("kind", "offline"), snap.optString("text", ""));
+                                  showCard(snap, null);
+                              }
+                          });
+              }
+
+              @SuppressWarnings("deprecation")
+              private void showCard(JSONObject snap, String message) {
+                  if (cardRoot != null || wm == null) return;
+                  DisplayMetrics dm = getResources().getDisplayMetrics();
+                  float d = dm.density;
+                  int top = (lp != null ? lp.y : 0) + (int) (34 * d);
+                  int maxTop = dm.heightPixels - (int) (300 * d);
+                  if (top > maxTop) top = Math.max((int) (24 * d), maxTop);
+
+                  cardRoot = StatusCard.build(this, snap, message, top,
+                          new Runnable() {
+                              @Override
+                              public void run() {
+                                  openApp();
+                              }
+                          },
+                          new Runnable() {
+                              @Override
+                              public void run() {
+                                  hideCard();
+                              }
+                          });
+                  int type = Build.VERSION.SDK_INT >= 26
+                          ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                          : WindowManager.LayoutParams.TYPE_PHONE;
+                  WindowManager.LayoutParams p = new WindowManager.LayoutParams(
+                          WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                          PixelFormat.TRANSLUCENT);
+                  try {
+                      wm.addView(cardRoot, p);
+                  } catch (Exception ex) {
+                      cardRoot = null;
+                      return;
+                  }
+                  // 30 秒后自动收起，避免忘记关
+                  cardRoot.postDelayed(new Runnable() {
+                      @Override
+                      public void run() {
+                          hideCard();
+                      }
+                  }, 30000);
+              }
+
+              private void hideCard() {
+                  if (cardRoot != null) {
+                      try {
+                          wm.removeView(cardRoot);
+                      } catch (Exception ignored) {
+                      }
+                      cardRoot = null;
+                  }
+              }
+
               private void removeBall() {
+                  hideCard();
                   StatusHub.setListener(null);
                   if (ball != null) {
                       try {
@@ -525,6 +813,9 @@ jobs:
               private static final String ORIGIN = "https://aistudio.google.com";
               private static final String START_URL = ORIGIN + "/prompts/new_chat?temporary=true";
 
+              /** 悬浮点点击时用它当场向网页取最新状态（只能在主线程使用） */
+              public static WebView webRef;
+
               private WebView web;
               private final List<String> scripts = new ArrayList<String>();
               private boolean docStartInjected;
@@ -545,6 +836,7 @@ jobs:
                   web = new WebView(this);
                   setContentView(web);
                   configure(web);
+                  webRef = web;
                   if (Build.VERSION.SDK_INT >= 33
                           && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                       requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
@@ -677,6 +969,7 @@ jobs:
 
               @Override
               protected void onDestroy() {
+                  webRef = null;
                   if (web != null) {
                       web.destroy();
                       web = null;
@@ -703,16 +996,18 @@ jobs:
                       __ovoResult = { kind: "error", message: String(activity.message || "") };
                   }
               }
+              function __ovoKind() {
+                  if (state.active.size) return { kind: "running", text: "" };
+                  if (__ovoResult) return { kind: __ovoResult.kind, text: __ovoResult.message };
+                  if (state.status === "connected") return { kind: "idle", text: "" };
+                  return { kind: "offline", text: "" };
+              }
               function __ovoReport() {
-                  let kind = "offline", text = "";
-                  // Completion wins over stale active records, so the dot stops pulsing immediately.
-                  if (__ovoResult) { kind = __ovoResult.kind; text = __ovoResult.message; }
-                  else if (state.active.size) kind = "running";
-                  else if (state.status === "connected") kind = "idle";
-                  const key = kind + "|" + text;
+                  const k = __ovoKind();
+                  const key = k.kind + "|" + k.text;
                   if (key === __ovoLast) return;
                   __ovoLast = key;
-                  try { if (W.PgBridge && W.PgBridge.setStatus) W.PgBridge.setStatus(kind, text); } catch (_) {}
+                  try { if (W.PgBridge && W.PgBridge.setStatus) W.PgBridge.setStatus(k.kind, k.text); } catch (_) {}
               }
               function __ovoAck() {
                   if (__ovoResult && !state.active.size) {
@@ -720,8 +1015,46 @@ jobs:
                       __ovoReport();
                   }
               }
+              function __ovoSnapshot() {
+                  const k = __ovoKind();
+                  const out = { kind: k.kind, text: k.text, running: null, last: null, now: Date.now() };
+                  if (state.active.size) {
+                      let since = Infinity;
+                      for (const v of state.active.values()) {
+                          if (v && typeof v.startedAt === "number") since = Math.min(since, v.startedAt);
+                      }
+                      out.running = {
+                          count: state.active.size,
+                          seconds: Number.isFinite(since) ? Math.max(0, (performance.now() - since) / 1e3) : 0
+                      };
+                  }
+                  const a = state.activities && state.activities[0];
+                  if (a) {
+                      const num = v => (Number.isFinite(v) ? v : -1);
+                      out.last = {
+                          model: String(a.model || ""),
+                          result: String(a.result || ""),
+                          message: String(a.message || ""),
+                          at: a.at ? new Date(a.at).getTime() : 0,
+                          stream: !!a.stream,
+                          inputTokens: num(a.inputTokens),
+                          outputTokens: num(a.outputTokens),
+                          durationMS: num(a.durationMS)
+                      };
+                  }
+                  return out;
+              }
               if (W.PgBridge) {
                   W.__pgAck = __ovoAck;
+                  W.__pgSnapshot = __ovoSnapshot;
+                  // 请求一开始/结束就立刻上报，不依赖会被后台降速的定时器
+                  try {
+                      const m = state.active;
+                      const origSet = m.set;
+                      const origDelete = m.delete;
+                      m.set = function (key, value) { const r = origSet.call(this, key, value); __ovoReport(); return r; };
+                      m.delete = function (key) { const r = origDelete.call(this, key); __ovoReport(); return r; };
+                  } catch (_) {}
                   document.addEventListener("visibilitychange", () => {
                       if (document.visibilityState === "visible") __ovoAck();
                   });
@@ -743,18 +1076,12 @@ jobs:
               anchor = "    function addActivity(activity) {\n"
               if s.count(anchor) != 1:
                   sys.exit("补丁失败：找不到唯一的 addActivity，脚本版本可能已变化")
-              s = s.replace(anchor, BLOCK + anchor + "        __ovoNote(activity);\n        __ovoReport();\n")
+              s = s.replace(anchor, BLOCK + anchor + "        __ovoNote(activity);\n")
               open(sys.argv[2], "w", encoding="utf-8").write(s)
               print("OK:", sys.argv[2])
 
           main()
           __OVO_EOF__
-
-      - name: Install original frosted glass launcher image
-        run: |
-          mkdir -p app/src/main/res/drawable-nodpi
-          rm -f app/src/main/res/drawable/ovo_icon.xml
-          cp assets/ovo-icon-original.webp app/src/main/res/drawable-nodpi/ovo_icon.webp
 
       - name: Fetch and patch executor script
         run: |
