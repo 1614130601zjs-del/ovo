@@ -549,6 +549,7 @@ jobs:
           import android.widget.FrameLayout;
           import android.widget.LinearLayout;
           import android.widget.TextView;
+          import android.widget.Toast;
 
           import org.json.JSONObject;
 
@@ -776,9 +777,11 @@ jobs:
                */
               private void waitForForegroundThenMinimize(final long waitedMs) {
                   if (MainActivity.isForeground()) {
+                      Toast.makeText(this, "🟢已到前台，" + FLASH_MS + "ms后尝试退回", Toast.LENGTH_SHORT).show();
                       handler.postDelayed(new Runnable() {
                           @Override
                           public void run() {
+                              Toast.makeText(OverlayService.this, "🔵正在调用退回后台", Toast.LENGTH_SHORT).show();
                               MainActivity.requestMinimize();
                               fetchSnapshot();
                           }
@@ -786,6 +789,7 @@ jobs:
                       return;
                   }
                   if (waitedMs >= FLASH_MAX_WAIT_MS) {
+                      Toast.makeText(this, "🔴等超时，没确认到前台，放弃闪回", Toast.LENGTH_SHORT).show();
                       fetchSnapshot();
                       return;
                   }
