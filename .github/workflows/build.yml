@@ -112,6 +112,8 @@ jobs:
 
               <application
                   android:allowBackup="false"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
                   android:label="OVO"
                   android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
@@ -1110,6 +1112,41 @@ jobs:
         run: |
           echo "$KEYSTORE_B64" | base64 -d > ovo-signing.p12
           ls -l ovo-signing.p12
+
+      - name: Build launcher icon
+        run: |
+          pip install --break-system-packages -q pillow
+          python3 - <<'__ICON_PY__'
+          import glob, os
+          from PIL import Image, ImageDraw
+
+          exts = (".png", ".jpg", ".jpeg", ".webp")
+          cands = sorted(f for f in glob.glob("assets/*") if f.lower().endswith(exts))
+
+          def score(f):
+              n = os.path.basename(f).lower()
+              return 0 if any(k in n for k in ("icon", "logo", "avatar", "头像")) else 1
+
+          if cands:
+              cands.sort(key=lambda f: (score(f), f))
+              src = cands[0]
+              im = Image.open(src).convert("RGBA")
+              w, h = im.size
+              s = min(w, h)
+              left, top = (w - s) // 2, (h - s) // 2
+              im = im.crop((left, top, left + s, top + s))
+              print("icon from:", src)
+          else:
+              im = Image.new("RGBA", (512, 512), (24, 24, 27, 255))
+              ImageDraw.Draw(im).ellipse((156, 156, 356, 356), fill=(34, 197, 94, 255))
+              print("no image found in assets/, using default icon")
+
+          for d, px in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
+              out = "app/src/main/res/mipmap-" + d
+              os.makedirs(out, exist_ok=True)
+              im.resize((px, px), Image.LANCZOS).save(out + "/ic_launcher.png")
+          print("launcher icons written")
+          __ICON_PY__
 
       - name: Fetch and patch executor script
         run: |
