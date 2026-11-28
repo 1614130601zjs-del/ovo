@@ -560,8 +560,12 @@ jobs:
               private static final String PREF_CARD = "cardEnabled";
               private static final String PREF_FLASH = "flashEnabled";
               private static final long LONG_PRESS_MS = 450;
-              /** 闪回前台后，给页面多少时间把积压的网络读取处理完，再退回后台 */
+              /** 确认真的切到前台之后，再给页面多少时间把积压的网络读取处理完，再退回后台 */
               private static final long FLASH_MS = 900;
+              /** 每隔多久查一次"切到前台了没" */
+              private static final long FLASH_POLL_MS = 50;
+              /** 最多等它切到前台多久；超过还没切过去就放弃这次闪回，别一直卡着 */
+              private static final long FLASH_MAX_WAIT_MS = 3000;
 
               private WindowManager wm;
               private BallView ball;
@@ -761,13 +765,36 @@ jobs:
                       fetchSnapshot();
                       return;
                   }
+                  waitForForegroundThenMinimize(0);
+              }
+
+              /**
+               * 不要死等一个固定时间就去退回后台——不同手机切 Activity 的快慢不一样，猜的时间
+               * 可能还没切过去就被调用了，导致 moveTaskToBack 落空，App 就卡在前台出不去。
+               * 改成每隔一小段时间确认一次"真的切到前台了没"，确认到了才开始倒计时退回去；
+               * 万一一直确认不到（比如被系统拦住了），超时就放弃这次闪回，照常取一次状态。
+               */
+              private void waitForForegroundThenMinimize(final long waitedMs) {
+                  if (MainActivity.isForeground()) {
+                      handler.postDelayed(new Runnable() {
+                          @Override
+                          public void run() {
+                              MainActivity.requestMinimize();
+                              fetchSnapshot();
+                          }
+                      }, FLASH_MS);
+                      return;
+                  }
+                  if (waitedMs >= FLASH_MAX_WAIT_MS) {
+                      fetchSnapshot();
+                      return;
+                  }
                   handler.postDelayed(new Runnable() {
                       @Override
                       public void run() {
-                          MainActivity.requestMinimize();
-                          fetchSnapshot();
+                          waitForForegroundThenMinimize(waitedMs + FLASH_POLL_MS);
                       }
-                  }, FLASH_MS);
+                  }, FLASH_POLL_MS);
               }
 
               /** 当场向网页取最新状态，弹小卡片，不跳转 */
