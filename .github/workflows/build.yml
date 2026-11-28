@@ -667,8 +667,9 @@ jobs:
               }
               function __ovoReport() {
                   let kind = "offline", text = "";
-                  if (state.active.size) kind = "running";
-                  else if (__ovoResult) { kind = __ovoResult.kind; text = __ovoResult.message; }
+                  // Completion wins over stale active records, so the dot stops pulsing immediately.
+                  if (__ovoResult) { kind = __ovoResult.kind; text = __ovoResult.message; }
+                  else if (state.active.size) kind = "running";
                   else if (state.status === "connected") kind = "idle";
                   const key = kind + "|" + text;
                   if (key === __ovoLast) return;
