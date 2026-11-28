@@ -457,6 +457,65 @@
     }
 
     // 精简输出：按选项去掉 <thinking> / <imgthink> / <!-- 草稿注释 --> / 绘图行，只保留正文。
+    // 扫描真实标签时跳过 Markdown 反引号代码片段，避免把标签示例误判为结构边界。
+    function findTagTokensOutsideCode(source, tag) {
+        const tokens = [];
+        const escaped = tag.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+        const tagRe = new RegExp("<(/?)" + escaped + "(?=\\s|>)[^>]*>", "iy");
+        const tick = String.fromCharCode(96);
+        let i = 0;
+        while (i < source.length) {
+            if (source[i] === tick) {
+                let run = 1;
+                while (source[i + run] === tick) run++;
+                let closeAt = -1;
+                for (let j = i + run; j < source.length;) {
+                    if (source[j] !== tick) { j++; continue; }
+                    let closeRun = 1;
+                    while (source[j + closeRun] === tick) closeRun++;
+                    if (closeRun === run) { closeAt = j; break; }
+                    j += closeRun;
+                }
+                i = closeAt < 0 ? source.length : closeAt + run;
+                continue;
+            }
+            tagRe.lastIndex = i;
+            const match = tagRe.exec(source);
+            if (match) {
+                tokens.push({ index: match.index, end: match.index + match[0].length, closing: match[1] === "/" });
+                i = match.index + match[0].length;
+            } else {
+                i++;
+            }
+        }
+        return tokens;
+    }
+
+    function removeCustomTagBlocks(source, tag) {
+        const tokens = findTagTokensOutsideCode(source, tag);
+        const ranges = [];
+        let depth = 0;
+        let blockStart = -1;
+        for (const token of tokens) {
+            if (!token.closing) {
+                if (depth === 0) blockStart = token.index;
+                depth++;
+            } else if (depth > 0) {
+                depth--;
+                if (depth === 0) {
+                    ranges.push([blockStart, token.end]);
+                    blockStart = -1;
+                }
+            }
+        }
+        if (depth > 0 && blockStart >= 0) ranges.push([blockStart, source.length]);
+        for (let i = ranges.length - 1; i >= 0; i--) {
+            source = source.slice(0, ranges[i][0]) + source.slice(ranges[i][1]);
+        }
+        return source;
+    }
+
+    // 精简输出：按选项去掉 <thinking> / <imgthink> / <!-- 草稿注释 --> / 绘图行，只保留正文。
     function applyFilter(text, f) {
         let t = String(text);
         if (f.thinking) t = t.replace(/<thinking>[\s\S]*?<\/thinking>/gi, "");
@@ -471,28 +530,13 @@
             const tags = f.customTags.split(/[\n,，;；]+/).map(x => x.trim())
                 .filter(Boolean).map(x => x.replace(/^<\/?|\/?>(?:$)/g, "").trim()).filter(Boolean);
             for (const tag of tags) {
-                const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-                const opening = new RegExp(`<${escaped}(?=\\s|>)[^>]*>`, "i");
-                const closing = new RegExp(`</${escaped}\\s*>`, "gi");
-                const content = /<content(?:\s[^>]*)?>/i.exec(t);
-                if (content) {
-                    let prefix = t.slice(0, content.index);
-                    const body = t.slice(content.index);
-                    const openMatch = opening.exec(prefix);
-                    if (openMatch) {
-                        closing.lastIndex = openMatch.index + openMatch[0].length;
-                        let closeMatch;
-                        let lastClose = null;
-                        while ((closeMatch = closing.exec(prefix)) && closeMatch.index < prefix.length) lastClose = closeMatch;
-                        if (lastClose) prefix = prefix.slice(0, openMatch.index) + prefix.slice(lastClose.index + lastClose[0].length);
-                    }
-                    const filteredBody = body
-                        .replace(new RegExp(`<${escaped}(?=\\s|>)[^>]*>[\\s\\S]*?</${escaped}\\s*>`, "gi"), "")
-                        .replace(new RegExp(`<${escaped}(?=\\s|>)[^>]*>[\\s\\S]*$`, "gi"), "");
-                    t = prefix + filteredBody;
+                const contentToken = findTagTokensOutsideCode(t, "content").find(token => !token.closing);
+                if (contentToken) {
+                    const prefix = removeCustomTagBlocks(t.slice(0, contentToken.index), tag);
+                    const body = removeCustomTagBlocks(t.slice(contentToken.index), tag);
+                    t = prefix + body;
                 } else {
-                    t = t.replace(new RegExp(`<${escaped}(?=\\s|>)[^>]*>[\\s\\S]*?</${escaped}\\s*>`, "gi"), "")
-                        .replace(new RegExp(`<${escaped}(?=\\s|>)[^>]*>[\\s\\S]*$`, "gi"), "");
+                    t = removeCustomTagBlocks(t, tag);
                 }
             }
         }
