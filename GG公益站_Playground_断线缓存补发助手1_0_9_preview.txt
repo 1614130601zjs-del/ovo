@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GG公益站 Playground 断线缓存补发助手
 // @namespace    pg-cache-companion
-// @version      1.0.10
+// @version      1.0.11
 // @description  配合 GG公益站 Playground Executor 使用：缓存完整原始响应体，IndexedDB 持久化，按请求模型匹配补发；文本解析仅用于查看和复制，支持分段复制长回复。
 // @match        https://aistudio.google.com/*
 // @run-at       document-start
@@ -538,16 +538,45 @@
         return t;
     }
 
-    function applyFilter(text, f) {
-        let t = repairPreludeBoundary(String(text));
-        // 固定移除思维块：真实 content 标签作为边界，内部伪标签不影响截取。
-        const preludePrefix = t.match(/^\s*<prelude(?:\s[^>]*)?>/i);
-        if (preludePrefix) {
-            const realContentStart = findOpeningTagOutsideCode(t, "content", preludePrefix[0].length);
-            if (realContentStart >= 0) t = t.slice(realContentStart);
+    // 去掉成对标签块；遇到没闭合的开标签（断线或模型漏写）时做兜底：
+    // 思维链一般在 <content> 之前，所以若后面还有真正的 <content>，只剪到 <content> 为止，保住正文；
+    // 若后面没有 <content>，说明是断线残留，剪到末尾。
+    function stripTagBlocks(text, tag) {
+        const name = String(tag || "").trim();
+        if (!name) return text;
+        const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const paired = new RegExp(`<${escaped}(?:\\s[^>]*)?>[\\s\\S]*?<\\/${escaped}\\s*>`, "gi");
+        const opener = new RegExp(`<${escaped}(?:\\s[^>]*)?>`, "i");
+        const isContent = name.toLowerCase() === "content";
+        let t = String(text).replace(paired, "");
+        for (let guard = 0; guard < 20; guard++) {
+            const m = opener.exec(t);
+            if (!m) break;
+            const afterOpener = m.index + m[0].length;
+            const contentStart = isContent ? -1 : findOpeningTagOutsideCode(t, "content", afterOpener);
+            if (contentStart >= 0) {
+                t = t.slice(0, m.index) + t.slice(contentStart);
+            } else {
+                t = t.slice(0, m.index);
+                break;
+            }
         }
-        if (f.thinking) t = t.replace(/<thinking>[\s\S]*?<\/thinking>/gi, "");
-        if (f.imgthink) t = t.replace(/<imgthink>[\s\S]*?<\/imgthink>/gi, "");
+        return t;
+    }
+
+    function applyFilter(text, f) {
+        let t = String(text);
+        // 去掉思维链：<prelude>（以真实 <content> 为边界）和 <thinking>。受「去掉思考块」勾选控制。
+        if (f.thinking) {
+            t = repairPreludeBoundary(t);
+            const preludePrefix = t.match(/^\s*<prelude(?:\s[^>]*)?>/i);
+            if (preludePrefix) {
+                const realContentStart = findOpeningTagOutsideCode(t, "content", preludePrefix[0].length);
+                if (realContentStart >= 0) t = t.slice(realContentStart);
+            }
+            t = stripTagBlocks(t, "thinking");
+        }
+        if (f.imgthink) t = stripTagBlocks(t, "imgthink");
         if (f.comments) {
             t = t.replace(/<!--[\s\S]*?-->/g, "");
             const open = t.indexOf("<!--"); // 断线时可能留下未闭合的半截草稿
@@ -557,14 +586,7 @@
         if (f.custom && f.customTags) {
             const tags = f.customTags.split(/[\n,，;；]+/).map(x => x.trim())
                 .filter(Boolean).map(x => x.replace(/^<\/?|\/?>(?:$)/g, "").trim()).filter(Boolean);
-            for (const tag of tags) {
-                const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-                // 其他自定义标签维持原有的成对标签及断线未闭合处理。
-                const paired = new RegExp(`<${escaped}(?:\\s[^>]*)?>[\\s\\S]*?<\\/${escaped}\\s*>`, "gi");
-                const unclosed = new RegExp(`<${escaped}(?:\\s[^>]*)?>[\\s\\S]*$`, "gi");
-                t = t.replace(paired, "").replace(unclosed, "");
-            }
+            for (const tag of tags) t = stripTagBlocks(t, tag);
         }
         t = t.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n");
         t = t.replace(/^(?:[ \t]*\n)+/, "").replace(/\s+$/, "");
@@ -709,7 +731,7 @@
         masterLabel.style.flexBasis = "100%";
         filterBox.append(
             masterLabel,
-            mkCheck("去掉思考块", "thinking"),
+            mkCheck("去掉思维链（prelude / thinking）", "thinking"),
             mkCheck("去掉草稿注释", "comments"),
             mkCheck("去掉生图思考", "imgthink"),
             mkCheck("去掉 title/image 绘图行", "imgtags"),
