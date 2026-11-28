@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GG公益站 Playground 断线缓存补发助手
 // @namespace    pg-cache-companion
-// @version      1.0.11
+// @version      1.0.12
 // @description  配合 GG公益站 Playground Executor 使用：缓存完整原始响应体，IndexedDB 持久化，按请求模型匹配补发；文本解析仅用于查看和复制，支持分段复制长回复。
 // @match        https://aistudio.google.com/*
 // @run-at       document-start
@@ -1422,7 +1422,7 @@
 :host([hidden]) { display: none !important; }
 *, *::before, *::after { box-sizing: border-box; }
 .box {
-  width: 270px;
+  width: min(340px, calc(100vw - 16px));
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -1478,12 +1478,14 @@
 .row {
   display: flex;
   gap: 6px;
-  align-items: center;
+  align-items: stretch;
 }
 .btn {
   flex: 1;
-  height: 32px;
-  padding: 0 10px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 6px 10px;
+  line-height: 1.3;
   border-radius: 7px;
   border: 1px solid var(--line);
   background: var(--card);
