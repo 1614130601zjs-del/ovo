@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GG公益站 Playground 断线缓存补发助手
 // @namespace    pg-cache-companion
-// @version      1.0.9
+// @version      1.0.10
 // @description  配合 GG公益站 Playground Executor 使用：缓存完整原始响应体，IndexedDB 持久化，按请求模型匹配补发；文本解析仅用于查看和复制，支持分段复制长回复。
 // @match        https://aistudio.google.com/*
 // @run-at       document-start
@@ -456,68 +456,96 @@
         return { text: original, parsed: false, format: "raw" };
     }
 
-    // 精简输出：按选项去掉 <thinking> / <imgthink> / <!-- 草稿注释 --> / 绘图行，只保留正文。
-    // 扫描真实标签时跳过 Markdown 反引号代码片段，避免把标签示例误判为结构边界。
-    function findTagTokensOutsideCode(source, tag) {
-        const tokens = [];
-        const escaped = tag.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
-        const tagRe = new RegExp("<(/?)" + escaped + "(?=\\s|>)[^>]*>", "iy");
-        const tick = String.fromCharCode(96);
-        let i = 0;
+    // 在 Markdown 行内代码/围栏代码之外查找真正的 HTML 标签。
+    // 反引号数量必须与开符完全一致，避免把说明文字中的伪标签当成结构边界。
+    function findOpeningTagOutsideCode(text, tagName, fromIndex = 0) {
+        const source = String(text);
+        const tagRe = new RegExp(`^<${tagName}(?:\\s[^>]*)?>`, "i");
+        let i = Math.max(0, fromIndex);
         while (i < source.length) {
-            if (source[i] === tick) {
-                let run = 1;
-                while (source[i + run] === tick) run++;
-                let closeAt = -1;
-                for (let j = i + run; j < source.length;) {
-                    if (source[j] !== tick) { j++; continue; }
-                    let closeRun = 1;
-                    while (source[j + closeRun] === tick) closeRun++;
-                    if (closeRun === run) { closeAt = j; break; }
-                    j += closeRun;
+            if (source[i] === "`") {
+                let runEnd = i + 1;
+                while (source[runEnd] === "`") runEnd++;
+                const delimiter = source.slice(i, runEnd);
+                let close = runEnd;
+                let matched = -1;
+                while (close < source.length) {
+                    const tick = source.indexOf("`", close);
+                    if (tick < 0) break;
+                    let tickEnd = tick + 1;
+                    while (source[tickEnd] === "`") tickEnd++;
+                    if (tickEnd - tick === delimiter.length) {
+                        matched = tickEnd;
+                        break;
+                    }
+                    close = tickEnd;
                 }
-                i = closeAt < 0 ? source.length : closeAt + run;
+                if (matched >= 0) {
+                    i = matched;
+                    continue;
+                }
+                i = runEnd;
                 continue;
             }
-            tagRe.lastIndex = i;
-            const match = tagRe.exec(source);
-            if (match) {
-                tokens.push({ index: match.index, end: match.index + match[0].length, closing: match[1] === "/" });
-                i = match.index + match[0].length;
-            } else {
-                i++;
+            if (source[i] === "<") {
+                if (tagRe.test(source.slice(i))) return i;
             }
+            i++;
         }
-        return tokens;
+        return -1;
     }
 
-    function removeCustomTagBlocks(source, tag) {
-        const tokens = findTagTokensOutsideCode(source, tag);
-        const ranges = [];
-        let depth = 0;
-        let blockStart = -1;
-        for (const token of tokens) {
-            if (!token.closing) {
-                if (depth === 0) blockStart = token.index;
-                depth++;
-            } else if (depth > 0) {
-                depth--;
-                if (depth === 0) {
-                    ranges.push([blockStart, token.end]);
-                    blockStart = -1;
+    // 精简输出：按选项去掉思考块 / 草稿注释 / 绘图行，只保留正文。
+    // 在代码片段之外定位闭合标签；反引号代码中的伪标签不参与判断。
+    function findClosingTagOutsideCode(text, tagName, fromIndex = 0) {
+        const source = String(text);
+        const tagRe = new RegExp("^<\\/" + tagName + "\\s*>", "i");
+        let i = Math.max(0, fromIndex);
+        while (i < source.length) {
+            if (source[i] === "\`") {
+                let runEnd = i + 1;
+                while (source[runEnd] === "\`") runEnd++;
+                const delimiter = source.slice(i, runEnd);
+                let close = runEnd, matched = -1;
+                while (close < source.length) {
+                    const tick = source.indexOf("\`", close);
+                    if (tick < 0) break;
+                    let tickEnd = tick + 1;
+                    while (source[tickEnd] === "\`") tickEnd++;
+                    if (tickEnd - tick === delimiter.length) { matched = tickEnd; break; }
+                    close = tickEnd;
                 }
+                i = matched >= 0 ? matched : runEnd;
+                continue;
             }
+            if (source[i] === "<" && tagRe.test(source.slice(i))) return i;
+            i++;
         }
-        if (depth > 0 && blockStart >= 0) ranges.push([blockStart, source.length]);
-        for (let i = ranges.length - 1; i >= 0; i--) {
-            source = source.slice(0, ranges[i][0]) + source.slice(ranges[i][1]);
-        }
-        return source;
+        return -1;
     }
 
-    // 精简输出：按选项去掉 <thinking> / <imgthink> / <!-- 草稿注释 --> / 绘图行，只保留正文。
-    function applyFilter(text, f) {
+    // 修复 <prelude> 边界：真正 <content> 前没有闭合时补上闭合标签。
+    function repairPreludeBoundary(text) {
         let t = String(text);
+        const opener = t.match(/^\s*<prelude(?:\s[^>]*)?>/i);
+        if (!opener) return t;
+        const contentStart = findOpeningTagOutsideCode(t, "content", opener[0].length);
+        if (contentStart < 0) return t;
+        const closingStart = findClosingTagOutsideCode(t, "prelude", opener[0].length);
+        if (closingStart < 0 || closingStart >= contentStart) {
+            t = t.slice(0, contentStart) + "</prelude>\n" + t.slice(contentStart);
+        }
+        return t;
+    }
+
+    function applyFilter(text, f) {
+        let t = repairPreludeBoundary(String(text));
+        // 固定移除思维块：真实 content 标签作为边界，内部伪标签不影响截取。
+        const preludePrefix = t.match(/^\s*<prelude(?:\s[^>]*)?>/i);
+        if (preludePrefix) {
+            const realContentStart = findOpeningTagOutsideCode(t, "content", preludePrefix[0].length);
+            if (realContentStart >= 0) t = t.slice(realContentStart);
+        }
         if (f.thinking) t = t.replace(/<thinking>[\s\S]*?<\/thinking>/gi, "");
         if (f.imgthink) t = t.replace(/<imgthink>[\s\S]*?<\/imgthink>/gi, "");
         if (f.comments) {
@@ -530,20 +558,19 @@
             const tags = f.customTags.split(/[\n,，;；]+/).map(x => x.trim())
                 .filter(Boolean).map(x => x.replace(/^<\/?|\/?>(?:$)/g, "").trim()).filter(Boolean);
             for (const tag of tags) {
-                const contentToken = findTagTokensOutsideCode(t, "content").find(token => !token.closing);
-                if (contentToken) {
-                    const prefix = removeCustomTagBlocks(t.slice(0, contentToken.index), tag);
-                    const body = removeCustomTagBlocks(t.slice(contentToken.index), tag);
-                    t = prefix + body;
-                } else {
-                    t = removeCustomTagBlocks(t, tag);
-                }
+                const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+                // 其他自定义标签维持原有的成对标签及断线未闭合处理。
+                const paired = new RegExp(`<${escaped}(?:\\s[^>]*)?>[\\s\\S]*?<\\/${escaped}\\s*>`, "gi");
+                const unclosed = new RegExp(`<${escaped}(?:\\s[^>]*)?>[\\s\\S]*$`, "gi");
+                t = t.replace(paired, "").replace(unclosed, "");
             }
         }
         t = t.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n");
         t = t.replace(/^(?:[ \t]*\n)+/, "").replace(/\s+$/, "");
         return t;
     }
+
     function getOutputText() {
         const cache = state.replayCache;
         if (!cache?.body) return null;
@@ -1373,7 +1400,7 @@
 :host([hidden]) { display: none !important; }
 *, *::before, *::after { box-sizing: border-box; }
 .box {
-  width: min(340px, calc(100vw - 16px));
+  width: 270px;
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -1523,7 +1550,7 @@
     }
 
     function clampPos(x, y) {
-        const w = hostEl.offsetWidth || 340;
+        const w = hostEl.offsetWidth || 270;
         const h = hostEl.offsetHeight || 120;
         const maxX = Math.max(8, W.innerWidth - w - 8);
         const maxY = Math.max(8, W.innerHeight - h - 8);
