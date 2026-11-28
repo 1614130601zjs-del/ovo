@@ -55,6 +55,9 @@ jobs:
               id 'com.android.application'
           }
 
+          // 固定签名：由工作流在构建时还原 ovo-signing.p12，保证每次打包签名一致，才能覆盖安装、保留登录状态
+          def signingFile = rootProject.file('ovo-signing.p12')
+
           android {
               namespace 'dev.ovo.executor'
               compileSdk 34
@@ -63,8 +66,26 @@ jobs:
                   applicationId 'dev.ovo.executor'
                   minSdk 24
                   targetSdk 33
-                  versionCode 1
+                  versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
                   versionName '1.0'
+              }
+
+              signingConfigs {
+                  ovo {
+                      storeFile signingFile
+                      storeType 'pkcs12'
+                      storePassword 'ovoovo'
+                      keyAlias 'ovo'
+                      keyPassword 'ovoovo'
+                  }
+              }
+
+              buildTypes {
+                  debug {
+                      if (signingFile.exists()) {
+                          signingConfig signingConfigs.ovo
+                      }
+                  }
               }
 
               compileOptions {
@@ -1082,6 +1103,13 @@ jobs:
 
           main()
           __OVO_EOF__
+
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: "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"
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > ovo-signing.p12
+          ls -l ovo-signing.p12
 
       - name: Fetch and patch executor script
         run: |
