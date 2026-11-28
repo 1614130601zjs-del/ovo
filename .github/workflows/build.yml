@@ -77,9 +77,41 @@ jobs:
               implementation 'androidx.webkit:webkit:1.11.0'
           }
           __OVO_EOF__
+          mkdir -p app/src/main/res/drawable app/src/main/res/mipmap-anydpi-v26
+          cat > app/src/main/res/drawable/ovo_icon.xml <<'__OVO_EOF__'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#FFB7C9E8" android:pathData="M18,8 L90,8 Q100,8 100,18 L100,90 Q100,100 90,100 L18,100 Q8,100 8,90 L8,18 Q8,8 18,8 Z"/>
+              <path android:fillColor="#FFDCE8F7" android:pathData="M18,8 L90,8 Q100,8 100,18 L100,90 Q100,100 90,100 L18,100 Q8,100 8,90 L8,18 Q8,8 18,8 Z"/>
+              <path android:fillColor="#FF9FB5D5" android:pathData="M18,8 L90,8 Q100,8 100,18 L100,90 Q100,100 90,100 L18,100 Q8,100 8,90 L8,18 Q8,8 18,8 Z"/>
+              <path android:fillColor="#FFB9C9E6" android:pathData="M18,8 L90,8 Q100,8 100,18 L100,90 Q100,100 90,100 L18,100 Q8,100 8,90 L8,18 Q8,8 18,8 Z"/>
+              <path android:fillColor="#33FFFFFF" android:pathData="M18,8 L90,8 Q100,8 100,18 L100,48 Q72,25 38,34 Q18,39 8,57 L8,18 Q8,8 18,8 Z"/>
+              <path android:fillColor="#FFFFFFFF" android:pathData="M35,46 A10.5,10.5 0,1 0,35 46 Z"/>
+              <path android:fillColor="#FFFFFFFF" android:pathData="M73,46 A10.5,10.5 0,1 0,73 46 Z"/>
+              <path android:fillColor="#FFB7C9E8" android:pathData="M31,42 A3,3 0,1 0,31 42 Z"/>
+              <path android:fillColor="#FFB7C9E8" android:pathData="M69,42 A3,3 0,1 0,69 42 Z"/>
+              <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5.6" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" android:pathData="M46,60 Q54,72 62,60"/>
+          </vector>
+          __OVO_EOF__
+          cat > app/src/main/res/drawable/ovo_icon_bg.xml <<'__OVO_EOF__'
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <corners android:radius="24dp"/>
+              <gradient android:angle="135" android:startColor="#E7F1FF" android:centerColor="#C5D8F4" android:endColor="#C9BFEF"/>
+          </shape>
+          __OVO_EOF__
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'__OVO_EOF__'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ovo_icon_bg"/>
+              <foreground android:drawable="@drawable/ovo_icon"/>
+          </adaptive-icon>
+          __OVO_EOF__
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml <<'__OVO_EOF__'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ovo_icon_bg"/>
+              <foreground android:drawable="@drawable/ovo_icon"/>
+          </adaptive-icon>
+          __OVO_EOF__
           mkdir -p app/src/main
-          cat > app/src/main/AndroidManifest.xml <<'__OVO_EOF__'
-          <?xml version="1.0" encoding="utf-8"?>
+          cat > app/src/main/AndroidManifest.xml <<'__OVO_EOF__'          <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
               <uses-permission android:name="android.permission.INTERNET" />
@@ -92,6 +124,8 @@ jobs:
               <application
                   android:allowBackup="false"
                   android:label="OVO"
+                  android:icon="@drawable/ovo_icon"
+                  android:roundIcon="@mipmap/ic_launcher_round"
                   android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
                   <activity
