@@ -314,6 +314,7 @@ jobs:
           import android.app.Service;
           import android.content.Intent;
           import android.content.SharedPreferences;
+          import android.graphics.Bitmap;
           import android.graphics.PixelFormat;
           import android.os.Build;
           import android.os.IBinder;
@@ -321,19 +322,51 @@ jobs:
           import android.provider.Settings;
           import android.util.DisplayMetrics;
           import android.view.Gravity;
+          import android.view.KeyEvent;
           import android.view.MotionEvent;
           import android.view.View;
           import android.view.WindowManager;
+          import android.webkit.CookieManager;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
 
-          /** 前台服务：保活 + 显示悬浮状态点 */
+          import androidx.webkit.WebSettingsCompat;
+          import androidx.webkit.WebViewCompat;
+          import androidx.webkit.WebViewFeature;
+
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
+          import java.util.ArrayList;
+          import java.util.Arrays;
+          import java.util.Collections;
+          import java.util.HashSet;
+          import java.util.List;
+          import java.util.Set;
+
+          /** 前台服务：保活 + 常驻悬浮窗里的 WebView（不挂在 Activity 的窗口上，切出 app 也不会被
+           * Chromium 当成"后台标签页"限流）+ 悬浮状态点 */
           public class OverlayService extends Service {
               public static final String ACTION_STOP = "dev.ovo.executor.STOP";
+              public static final String ACTION_FOREGROUND = "dev.ovo.executor.FOREGROUND";
+              public static final String ACTION_BACKGROUND = "dev.ovo.executor.BACKGROUND";
               private static final String CHANNEL = "ovo_status";
+              private static final String ORIGIN = "https://aistudio.google.com";
+              private static final String START_URL = ORIGIN + "/prompts/new_chat?temporary=true";
 
               private WindowManager wm;
               private BallView ball;
               private WindowManager.LayoutParams lp;
               private PowerManager.WakeLock wakeLock;
+
+              private WebView webView;
+              private WindowManager.LayoutParams webLp;
+              private boolean webAttached;
+              private boolean webForeground;
+              private final List<String> scripts = new ArrayList<String>();
+              private boolean docStartInjected;
 
               private float downX, downY;
               private int startX, startY;
@@ -357,11 +390,19 @@ jobs:
 
               @Override
               public int onStartCommand(Intent intent, int flags, int startId) {
-                  if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+                  String action = intent != null ? intent.getAction() : null;
+                  if (ACTION_STOP.equals(action)) {
                       shutdown();
                       return START_NOT_STICKY;
                   }
                   if (ball == null) addBall();
+                  ensureWebView();
+                  if (ACTION_FOREGROUND.equals(action)) {
+                      setWebForeground(true);
+                      ackViewed();
+                  } else if (ACTION_BACKGROUND.equals(action)) {
+                      setWebForeground(false);
+                  }
                   return START_STICKY;
               }
 
@@ -387,6 +428,8 @@ jobs:
                           .addAction(android.R.drawable.ic_menu_close_clear_cancel, "退出", stopPi);
                   return b.build();
               }
+
+              // ---------- 悬浮状态点 ----------
 
               @SuppressWarnings("deprecation")
               private void addBall() {
@@ -474,61 +517,9 @@ jobs:
                   }
               }
 
-              private void shutdown() {
-                  removeBall();
-                  stopForeground(true);
-                  stopSelf();
-                  android.os.Process.killProcess(android.os.Process.myPid());
-              }
-
-              @Override
-              public void onDestroy() {
-                  removeBall();
-                  if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
-                  super.onDestroy();
-              }
-          }
-          __OVO_EOF__
-          mkdir -p app/src/main/java/dev/ovo/executor
-          cat > app/src/main/java/dev/ovo/executor/MainActivity.java <<'__OVO_EOF__'
-          package dev.ovo.executor;
-
-          import android.app.Activity;
-          import android.content.Intent;
-          import android.graphics.Bitmap;
-          import android.net.Uri;
-          import android.os.Build;
-          import android.os.Bundle;
-          import android.provider.Settings;
-          import android.webkit.CookieManager;
-          import android.webkit.JavascriptInterface;
-          import android.webkit.WebChromeClient;
-          import android.webkit.WebSettings;
-          import android.webkit.WebView;
-          import android.webkit.WebViewClient;
-          import android.widget.Toast;
-
-          import androidx.webkit.WebSettingsCompat;
-          import androidx.webkit.WebViewCompat;
-          import androidx.webkit.WebViewFeature;
-
-          import java.io.ByteArrayOutputStream;
-          import java.io.InputStream;
-          import java.util.ArrayList;
-          import java.util.Arrays;
-          import java.util.Collections;
-          import java.util.HashSet;
-          import java.util.List;
-          import java.util.Set;
-
-          public class MainActivity extends Activity {
-              private static final String ORIGIN = "https://aistudio.google.com";
-              private static final String START_URL = ORIGIN + "/prompts/new_chat?temporary=true";
-
-              private WebView web;
-              private final List<String> scripts = new ArrayList<String>();
-              private boolean docStartInjected;
-              private boolean askedOverlay;
+              // ---------- 常驻 WebView：原来挂在 MainActivity 窗口上的那颗 WebView，现在挂在本服务
+              // 自己的悬浮窗里。前台时铺满屏幕、可交互；一旦切走就挪到屏幕外继续跑，不跟 Activity
+              // 的窗口可见性绑在一起，因此也不会被 Chromium 当成"后台标签页"限流。 ----------
 
               /** 网页脚本通过 window.PgBridge.setStatus(kind, text) 上报状态 */
               public static class Bridge {
@@ -536,20 +527,6 @@ jobs:
                   public void setStatus(String kind, String text) {
                       StatusHub.set(kind, text);
                   }
-              }
-
-              @Override
-              protected void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-                  loadScripts();
-                  web = new WebView(this);
-                  setContentView(web);
-                  configure(web);
-                  if (Build.VERSION.SDK_INT >= 33
-                          && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                      requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
-                  }
-                  web.loadUrl(START_URL);
               }
 
               private String readAsset(String path) {
@@ -589,7 +566,75 @@ jobs:
                   }
               }
 
-              private void configure(WebView w) {
+              @SuppressWarnings("deprecation")
+              private void ensureWebView() {
+                  if (webView != null) return;
+                  if (!Settings.canDrawOverlays(this)) return;
+
+                  loadScripts();
+                  webView = new WebView(this);
+                  configureWebView(webView);
+
+                  DisplayMetrics dm = getResources().getDisplayMetrics();
+                  int type = Build.VERSION.SDK_INT >= 26
+                          ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                          : WindowManager.LayoutParams.TYPE_PHONE;
+                  webLp = new WindowManager.LayoutParams(
+                          dm.widthPixels, dm.heightPixels, type,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                  | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                          PixelFormat.TRANSLUCENT);
+                  webLp.gravity = Gravity.TOP | Gravity.START;
+                  webLp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+                  // 初始放在屏幕右边界之外：尺寸仍按真实屏幕大小来(避免前后台切换时页面布局跳变)，
+                  // 只是整块挪出可视区域看不见——Chromium 判断"是不是后台标签页"看的是这个 View
+                  // 有没有 attach/可见，不是像素是不是落在屏幕范围内，这样挂着也不会被限流。
+                  webLp.x = dm.widthPixels;
+                  webLp.y = 0;
+
+                  try {
+                      wm.addView(webView, webLp);
+                      webAttached = true;
+                  } catch (Exception ex) {
+                      webView = null;
+                      webAttached = false;
+                      return;
+                  }
+                  webView.loadUrl(START_URL);
+              }
+
+              private void setWebForeground(boolean fg) {
+                  if (webView == null || webLp == null || !webAttached) return;
+                  if (fg == webForeground) return;
+                  webForeground = fg;
+                  if (fg) {
+                      webLp.x = 0;
+                      webLp.y = 0;
+                      webLp.flags = WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+                  } else {
+                      DisplayMetrics dm = getResources().getDisplayMetrics();
+                      webLp.x = dm.widthPixels;
+                      webLp.y = 0;
+                      webLp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                              | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                              | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+                  }
+                  try {
+                      wm.updateViewLayout(webView, webLp);
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              /** 回到前台 = 已查看，灰掉"成功/失败"状态 */
+              private void ackViewed() {
+                  if (webView != null) {
+                      webView.evaluateJavascript("window.__pgAck&&window.__pgAck()", null);
+                  }
+              }
+
+              @SuppressWarnings("deprecation")
+              private void configureWebView(final WebView w) {
                   WebSettings s = w.getSettings();
                   s.setJavaScriptEnabled(true);
                   s.setDomStorageEnabled(true);
@@ -615,6 +660,20 @@ jobs:
                   }
 
                   w.addJavascriptInterface(new Bridge(), "PgBridge");
+                  w.setFocusable(true);
+                  w.setFocusableInTouchMode(true);
+                  // 悬浮窗里没有 Activity 帮你处理返回键了，这里接管一下：
+                  // 按返回键时让 app 退到后台(维持原来点返回=最小化、不是真的关掉)的行为。
+                  w.setOnKeyListener(new View.OnKeyListener() {
+                      @Override
+                      public boolean onKey(View v, int keyCode, KeyEvent event) {
+                          if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
+                              MainActivity.requestMinimize();
+                              return true;
+                          }
+                          return false;
+                      }
+                  });
 
                   docStartInjected = false;
                   if (!scripts.isEmpty()) {
@@ -651,37 +710,104 @@ jobs:
                   for (String js : scripts) view.evaluateJavascript(js, null);
               }
 
+              private void removeWebView() {
+                  if (webView != null && webAttached) {
+                      try {
+                          wm.removeView(webView);
+                      } catch (Exception ignored) {
+                      }
+                  }
+                  if (webView != null) {
+                      webView.destroy();
+                      webView = null;
+                  }
+                  webAttached = false;
+              }
+
+              // ---------- 生命周期 ----------
+
+              private void shutdown() {
+                  removeBall();
+                  removeWebView();
+                  stopForeground(true);
+                  stopSelf();
+                  android.os.Process.killProcess(android.os.Process.myPid());
+              }
+
+              @Override
+              public void onDestroy() {
+                  removeBall();
+                  removeWebView();
+                  if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+                  super.onDestroy();
+              }
+          }
+          __OVO_EOF__
+          mkdir -p app/src/main/java/dev/ovo/executor
+          cat > app/src/main/java/dev/ovo/executor/MainActivity.java <<'__OVO_EOF__'
+          package dev.ovo.executor;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.widget.Toast;
+
+          /** 现在只是个"壳"：真正干活的 WebView 常驻在 OverlayService 的悬浮窗里，
+           * 这里只负责申请权限、告诉服务"我可见了/我不可见了"，以及返回键最小化。 */
+          public class MainActivity extends Activity {
+              private static MainActivity activeInstance;
+
+              private boolean askedOverlay;
+
+              /** 给 OverlayService 里悬浮窗的返回键用：让 app 退到后台（不是关掉） */
+              public static void requestMinimize() {
+                  MainActivity a = activeInstance;
+                  if (a != null) a.moveTaskToBack(true);
+              }
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  if (Build.VERSION.SDK_INT >= 33
+                          && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+                  }
+              }
+
               @Override
               protected void onResume() {
                   super.onResume();
+                  activeInstance = this;
                   if (!askedOverlay && !Settings.canDrawOverlays(this)) {
                       askedOverlay = true;
-                      Toast.makeText(this, "请允许「显示在其他应用上层」，用来显示悬浮状态点", Toast.LENGTH_LONG).show();
+                      Toast.makeText(this, "请允许「显示在其他应用上层」，用来显示网页内容和悬浮状态点", Toast.LENGTH_LONG).show();
                       startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                               Uri.parse("package:" + getPackageName())));
                   }
                   try {
-                      Intent i = new Intent(this, OverlayService.class);
+                      Intent i = new Intent(this, OverlayService.class).setAction(OverlayService.ACTION_FOREGROUND);
                       if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
                       else startService(i);
                   } catch (Exception ignored) {
                   }
-                  // 回到应用 = 已查看，灰掉“成功/失败”状态
-                  web.evaluateJavascript("window.__pgAck&&window.__pgAck()", null);
+              }
+
+              @Override
+              protected void onPause() {
+                  super.onPause();
+                  if (activeInstance == this) activeInstance = null;
+                  try {
+                      startService(new Intent(this, OverlayService.class).setAction(OverlayService.ACTION_BACKGROUND));
+                  } catch (Exception ignored) {
+                  }
               }
 
               @Override
               public void onBackPressed() {
                   moveTaskToBack(true);
-              }
-
-              @Override
-              protected void onDestroy() {
-                  if (web != null) {
-                      web.destroy();
-                      web = null;
-                  }
-                  super.onDestroy();
               }
           }
           __OVO_EOF__
