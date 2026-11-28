@@ -1311,7 +1311,7 @@
 :host([hidden]) { display: none !important; }
 *, *::before, *::after { box-sizing: border-box; }
 .box {
-  width: 270px;
+  width: min(340px, calc(100vw - 16px));
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -1461,7 +1461,7 @@
     }
 
     function clampPos(x, y) {
-        const w = hostEl.offsetWidth || 270;
+        const w = hostEl.offsetWidth || 340;
         const h = hostEl.offsetHeight || 120;
         const maxX = Math.max(8, W.innerWidth - w - 8);
         const maxY = Math.max(8, W.innerHeight - h - 8);
