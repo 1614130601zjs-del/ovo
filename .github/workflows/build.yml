@@ -1100,6 +1100,15 @@ jobs:
               if s.count(anchor) != 1:
                   sys.exit("补丁失败：找不到唯一的 addActivity，脚本版本可能已变化")
               s = s.replace(anchor, BLOCK + anchor + "        __ovoNote(activity);\n")
+
+              # 精简一下“去掉思维链”选项的文案，去掉后面括号里的内部标签名提示
+              label_old = "去掉思维链（prelude / thinking）"
+              label_new = "去掉思维链"
+              if label_old in s:
+                  s = s.replace(label_old, label_new)
+              else:
+                  print("提示：未找到思维链标签原文，跳过文案精简（不影响状态上报功能）")
+
               open(sys.argv[2], "w", encoding="utf-8").write(s)
               print("OK:", sys.argv[2])
 
