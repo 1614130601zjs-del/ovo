@@ -472,16 +472,34 @@
                 .filter(Boolean).map(x => x.replace(/^<\/?|\/?>(?:$)/g, "").trim()).filter(Boolean);
             for (const tag of tags) {
                 const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-                const paired = new RegExp(`<${escaped}(?:\\s[^>]*)?>[\\s\\S]*?<\\/${escaped}\\s*>`, "gi");
-                const unclosed = new RegExp(`<${escaped}(?:\\s[^>]*)?>[\\s\\S]*$`, "gi");
-                t = t.replace(paired, "").replace(unclosed, "");
+                const opening = new RegExp(`<${escaped}(?=\\s|>)[^>]*>`, "i");
+                const closing = new RegExp(`</${escaped}\\s*>`, "gi");
+                const content = /<content(?:\s[^>]*)?>/i.exec(t);
+                if (content) {
+                    let prefix = t.slice(0, content.index);
+                    const body = t.slice(content.index);
+                    const openMatch = opening.exec(prefix);
+                    if (openMatch) {
+                        closing.lastIndex = openMatch.index + openMatch[0].length;
+                        let closeMatch;
+                        let lastClose = null;
+                        while ((closeMatch = closing.exec(prefix)) && closeMatch.index < prefix.length) lastClose = closeMatch;
+                        if (lastClose) prefix = prefix.slice(0, openMatch.index) + prefix.slice(lastClose.index + lastClose[0].length);
+                    }
+                    const filteredBody = body
+                        .replace(new RegExp(`<${escaped}(?=\\s|>)[^>]*>[\\s\\S]*?</${escaped}\\s*>`, "gi"), "")
+                        .replace(new RegExp(`<${escaped}(?=\\s|>)[^>]*>[\\s\\S]*$`, "gi"), "");
+                    t = prefix + filteredBody;
+                } else {
+                    t = t.replace(new RegExp(`<${escaped}(?=\\s|>)[^>]*>[\\s\\S]*?</${escaped}\\s*>`, "gi"), "")
+                        .replace(new RegExp(`<${escaped}(?=\\s|>)[^>]*>[\\s\\S]*$`, "gi"), "");
+                }
             }
         }
         t = t.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n");
         t = t.replace(/^(?:[ \t]*\n)+/, "").replace(/\s+$/, "");
         return t;
     }
-
     function getOutputText() {
         const cache = state.replayCache;
         if (!cache?.body) return null;
