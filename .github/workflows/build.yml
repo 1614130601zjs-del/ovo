@@ -1109,6 +1109,20 @@ jobs:
               else:
                   print("提示：未找到思维链标签原文，跳过文案精简（不影响状态上报功能）")
 
+              # blend / electric 是另外两种思维链前后缀命名，并入「去掉思维链」内置清单，
+              # 不用再手动塞进自定义标签（和自定义标签列表混在一起容易打架）
+              think_anchor = '            t = stripTagBlocks(t, "thinking");\n        }\n'
+              think_replacement = (
+                  '            t = stripTagBlocks(t, "thinking");\n'
+                  '            t = stripTagBlocks(t, "blend");\n'
+                  '            t = stripTagBlocks(t, "electric");\n'
+                  '        }\n'
+              )
+              if think_anchor in s:
+                  s = s.replace(think_anchor, think_replacement)
+              else:
+                  print("提示：未找到思维链过滤锚点，跳过 blend/electric 内置（不影响状态上报功能）")
+
               open(sys.argv[2], "w", encoding="utf-8").write(s)
               print("OK:", sys.argv[2])
 
