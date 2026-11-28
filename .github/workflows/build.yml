@@ -750,6 +750,13 @@ jobs:
           main()
           __OVO_EOF__
 
+      - name: Render frosted glass launcher icon
+        run: |
+          python3 -m pip install --quiet cairosvg
+          mkdir -p app/src/main/res/drawable-nodpi
+          rm -f app/src/main/res/drawable/ovo_icon.xml
+          cairosvg assets/ovo-icon.svg --output-width 432 --output-height 432 -o app/src/main/res/drawable-nodpi/ovo_icon.png
+
       - name: Fetch and patch executor script
         run: |
           mkdir -p app/src/main/assets
