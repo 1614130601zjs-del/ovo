@@ -1353,6 +1353,8 @@ jobs:
           import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
           import android.provider.Settings;
           import android.view.View;
           import android.webkit.CookieManager;
@@ -1406,6 +1408,21 @@ jobs:
                * 切到"可交互"状态后浮在壳子上面的那个窗口。需要重启 App 才会生效。
                */
               private boolean singleWebMode;
+
+              private final Handler handler = new Handler(Looper.getMainLooper());
+              /**
+               * onResume 触发得比"进入动画真的播完"早，网页立刻弹出来会抢在系统顶栏
+               * 之前，看起来像是"跳"了一下。故意等一小会儿再让网页变可见可操作，
+               * 让它别抢在系统转场前面；具体等多久是拍的，不一定每台机器都合适，
+               * 效果不理想（太晚/太早）可以再调。
+               */
+              private static final long ENTER_SYNC_DELAY_MS = 120;
+              private final Runnable enterSingleWebMode = new Runnable() {
+                  @Override
+                  public void run() {
+                      OverlayService.notifyMainForeground();
+                  }
+              };
 
               /** 网页脚本通过 window.PgBridge.setStatus(kind, text) 上报状态 */
               public static class Bridge {
@@ -1573,8 +1590,10 @@ jobs:
                       // onWindowFocusChanged(false)，又把常驻网页切回不可聚焦、焦点还回来，
                       // 又触发 onWindowFocusChanged(true)……来回抢焦点，界面疯狂跳动。
                       // onResume/onPause 只跟 Activity 生命周期挂钩，不会被这个抢焦点循环
-                      // 重新触发，所以老老实实用它们。
-                      OverlayService.notifyMainForeground();
+                      // 重新触发，所以老老实实用它们；只是进入这边故意晚一点点触发，
+                      // 见 ENTER_SYNC_DELAY_MS 的注释。
+                      handler.removeCallbacks(enterSingleWebMode);
+                      handler.postDelayed(enterSingleWebMode, ENTER_SYNC_DELAY_MS);
                   } else {
                       // 回到应用 = 已查看，灰掉“成功/失败”状态
                       web.evaluateJavascript("window.__pgAck&&window.__pgAck()", null);
@@ -1586,6 +1605,9 @@ jobs:
                   super.onPause();
                   if (activeInstance == this) activeInstance = null;
                   if (singleWebMode) {
+                      // 离开本来就比内容"慢半拍"（onPause 本身就是系统故意延后调用的），
+                      // 这边不加延迟，尽量快地把网页切回后台状态。
+                      handler.removeCallbacks(enterSingleWebMode);
                       OverlayService.notifyMainBackground();
                   }
               }
@@ -1597,6 +1619,7 @@ jobs:
 
               @Override
               protected void onDestroy() {
+                  handler.removeCallbacks(enterSingleWebMode);
                   webRef = null;
                   if (activeInstance == this) activeInstance = null;
                   if (web != null) {
