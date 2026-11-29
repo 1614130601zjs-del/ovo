@@ -98,6 +98,37 @@ jobs:
               implementation 'androidx.webkit:webkit:1.11.0'
           }
           __OVO_EOF__
+          mkdir -p app/src/main/res/values app/src/main/res/anim
+          cat > app/src/main/res/values/styles.xml <<'__OVO_EOF__'
+          <resources>
+              <style name="OVOTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+                  <item name="android:windowAnimationStyle">@style/OVONoWindowAnimation</item>
+              </style>
+              <style name="OVONoWindowAnimation">
+                  <item name="android:windowEnterAnimation">@anim/ovo_no_animation</item>
+                  <item name="android:windowExitAnimation">@anim/ovo_no_animation</item>
+                  <item name="android:activityOpenEnterAnimation">@anim/ovo_no_animation</item>
+                  <item name="android:activityOpenExitAnimation">@anim/ovo_no_animation</item>
+                  <item name="android:activityCloseEnterAnimation">@anim/ovo_no_animation</item>
+                  <item name="android:activityCloseExitAnimation">@anim/ovo_no_animation</item>
+                  <item name="android:taskOpenEnterAnimation">@anim/ovo_no_animation</item>
+                  <item name="android:taskOpenExitAnimation">@anim/ovo_no_animation</item>
+                  <item name="android:taskCloseEnterAnimation">@anim/ovo_no_animation</item>
+                  <item name="android:taskCloseExitAnimation">@anim/ovo_no_animation</item>
+                  <item name="android:taskToBackEnterAnimation">@anim/ovo_no_animation</item>
+                  <item name="android:taskToBackExitAnimation">@anim/ovo_no_animation</item>
+                  <item name="android:taskToFrontEnterAnimation">@anim/ovo_no_animation</item>
+                  <item name="android:taskToFrontExitAnimation">@anim/ovo_no_animation</item>
+              </style>
+          </resources>
+          __OVO_EOF__
+          cat > app/src/main/res/anim/ovo_no_animation.xml <<'__OVO_EOF__'
+          <?xml version="1.0" encoding="utf-8"?>
+          <alpha xmlns:android="http://schemas.android.com/apk/res/android"
+              android:fromAlpha="1.0"
+              android:toAlpha="1.0"
+              android:duration="0" />
+          __OVO_EOF__
           mkdir -p app/src/main
           cat > app/src/main/AndroidManifest.xml <<'__OVO_EOF__'
           <?xml version="1.0" encoding="utf-8"?>
@@ -115,7 +146,7 @@ jobs:
                   android:icon="@mipmap/ic_launcher"
                   android:roundIcon="@mipmap/ic_launcher"
                   android:label="OVO"
-                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  android:theme="@style/OVOTheme">
 
                   <activity
                       android:name=".MainActivity"
