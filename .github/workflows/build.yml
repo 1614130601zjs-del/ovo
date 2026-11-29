@@ -1567,7 +1567,15 @@ jobs:
                       else startService(i);
                   } catch (Exception ignored) {
                   }
-                  if (!singleWebMode) {
+                  if (singleWebMode) {
+                      // 注意：不要改用 onWindowFocusChanged 来触发这个——常驻网页一旦变得
+                      // 可聚焦，会把这个 Activity 自己窗口的焦点抢走，导致它立刻收到一次
+                      // onWindowFocusChanged(false)，又把常驻网页切回不可聚焦、焦点还回来，
+                      // 又触发 onWindowFocusChanged(true)……来回抢焦点，界面疯狂跳动。
+                      // onResume/onPause 只跟 Activity 生命周期挂钩，不会被这个抢焦点循环
+                      // 重新触发，所以老老实实用它们。
+                      OverlayService.notifyMainForeground();
+                  } else {
                       // 回到应用 = 已查看，灰掉“成功/失败”状态
                       web.evaluateJavascript("window.__pgAck&&window.__pgAck()", null);
                   }
@@ -1577,24 +1585,7 @@ jobs:
               protected void onPause() {
                   super.onPause();
                   if (activeInstance == this) activeInstance = null;
-              }
-
-              /**
-               * onResume/onPause 只代表"生命周期进入了前台/后台"，和画面真正切换完成
-               * 不是同一个时间点——尤其是厂商自己的切换动画，会让 onResume 提前触发、
-               * onPause 滞后触发，两边快慢不一致，导致常驻网页的显隐和系统动画对不上，
-               * 看起来一卡一顿。onWindowFocusChanged 才是"窗口真的可见可交互了/真的
-               * 不是了"这个事实的信号，改用它来触发常驻网页的显隐切换，理论上应该更贴合
-               * 系统动画的真实进度。（副作用：下拉通知栏等临时抢焦点的情况也会触发一次
-               * 短暂切换，如果观察到下拉通知栏时网页跟着闪一下，是这个原因。）
-               */
-              @Override
-              public void onWindowFocusChanged(boolean hasFocus) {
-                  super.onWindowFocusChanged(hasFocus);
-                  if (!singleWebMode) return;
-                  if (hasFocus) {
-                      OverlayService.notifyMainForeground();
-                  } else {
+                  if (singleWebMode) {
                       OverlayService.notifyMainBackground();
                   }
               }
