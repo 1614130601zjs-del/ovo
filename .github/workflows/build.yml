@@ -520,8 +520,6 @@ jobs:
           cat > app/src/main/java/dev/ovo/executor/OverlayService.java <<'__OVO_EOF__'
           package dev.ovo.executor;
 
-          import android.app.ActivityManager;
-          import android.app.ActivityOptions;
           import android.app.Notification;
           import android.app.NotificationChannel;
           import android.app.NotificationManager;
@@ -529,10 +527,9 @@ jobs:
           import android.app.Service;
           import android.content.Intent;
           import android.content.SharedPreferences;
+          import android.graphics.Bitmap;
           import android.graphics.PixelFormat;
-          import android.graphics.Rect;
           import android.graphics.Typeface;
-          import android.content.pm.PackageManager;
           import android.graphics.drawable.GradientDrawable;
           import android.os.Build;
           import android.os.Handler;
@@ -547,17 +544,33 @@ jobs:
           import android.view.View;
           import android.view.ViewGroup;
           import android.view.WindowManager;
+          import android.webkit.CookieManager;
+          import android.webkit.JavascriptInterface;
           import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebSettings;
           import android.webkit.WebView;
+          import android.webkit.WebViewClient;
           import android.widget.CheckBox;
           import android.widget.CompoundButton;
           import android.widget.FrameLayout;
           import android.widget.LinearLayout;
           import android.widget.TextView;
 
+          import androidx.webkit.WebSettingsCompat;
+          import androidx.webkit.WebViewCompat;
+          import androidx.webkit.WebViewFeature;
+
           import org.json.JSONObject;
 
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
+          import java.util.ArrayList;
+          import java.util.Arrays;
+          import java.util.Collections;
+          import java.util.HashSet;
           import java.util.List;
+          import java.util.Set;
 
           /** 前台服务：保活 + 显示悬浮状态点 */
           public class OverlayService extends Service {
@@ -566,7 +579,7 @@ jobs:
               private static final String PREFS = "ovo";
               private static final String PREF_CARD = "cardEnabled";
               private static final String PREF_FLASH = "flashEnabled";
-              private static final String PREF_FREEFORM_TEST = "freeformFlashTest";
+              private static final String PREF_KEEPALIVE = "keepAliveWebview";
               private static final long LONG_PRESS_MS = 450;
               /** 确认真的切到前台之后，再给页面多少时间把积压的网络读取处理完，再退回后台 */
               private static final long FLASH_MS = 400;
@@ -575,12 +588,27 @@ jobs:
               /** 最多等它切到前台多久；超过还没切过去就放弃这次闪回，别一直卡着 */
               private static final long FLASH_MAX_WAIT_MS = 3000;
 
+              private static final String ORIGIN = "https://aistudio.google.com";
+              private static final String START_URL = ORIGIN + "/prompts/new_chat?temporary=true";
+
               private WindowManager wm;
               private BallView ball;
               private WindowManager.LayoutParams lp;
               private PowerManager.WakeLock wakeLock;
               private View popupRoot;
               private final Handler handler = new Handler(Looper.getMainLooper());
+
+              /**
+               * 后台常驻的"保活"WebView：和悬浮点一样挂在 WindowManager 上，但始终保持
+               * View.VISIBLE/已附加，只靠 alpha=0 + 不可点不可聚焦让它视觉上隐身——
+               * 不走 INVISIBLE/GONE 或真的移出屏幕，是因为 Chromium 判断"标签页是否该被
+               * 节流"看的是 Android 层面的真实可见性回调，alpha 改变不会触发那个回调，
+               * 所以理论上它能一直正常运行，不需要像闪回那样真的切一次前台。
+               */
+              private WebView keepAliveWeb;
+              private WindowManager.LayoutParams keepAliveLp;
+              private final List<String> keepAliveScripts = new ArrayList<String>();
+              private boolean keepAliveDocStartInjected;
 
               private float downX, downY;
               private int startX, startY;
@@ -610,6 +638,7 @@ jobs:
                       return START_NOT_STICKY;
                   }
                   if (ball == null) addBall();
+                  if (isKeepAliveEnabled()) ensureKeepAliveWebView();
                   return START_STICKY;
               }
 
@@ -650,60 +679,170 @@ jobs:
                   return prefs().getBoolean(PREF_FLASH, false);
               }
 
-              /** Experimental: request a small freeform window for the flashback. */
-              private boolean isFreeformTestEnabled() {
-                  return prefs().getBoolean(PREF_FREEFORM_TEST, false);
+              private boolean isKeepAliveEnabled() {
+                  return prefs().getBoolean(PREF_KEEPALIVE, false);
               }
 
-              /** Read public system capability and this app's task identity for on-device diagnosis. */
-              private String freeformDiagnostics() {
-                  boolean supported = getPackageManager().hasSystemFeature(
-                          PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT);
-                  ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-                  List<ActivityManager.AppTask> tasks = am == null ? null : am.getAppTasks();
-                  StringBuilder out = new StringBuilder();
-                  out.append("系统报告自由窗口能力：").append(supported ? "支持" : "未报告支持");
-                  out.append("\nOVO 任务数量：").append(tasks == null ? 0 : tasks.size());
-                  if (tasks != null) {
-                      for (ActivityManager.AppTask task : tasks) {
-                          try {
-                              ActivityManager.RecentTaskInfo info = task.getTaskInfo();
-                              if (info == null) continue;
-                              out.append("\n任务 ID：").append(info.id);
-                              if (info.baseActivity != null) {
-                                  out.append("\n入口：").append(info.baseActivity.getClassName());
-                              }
-                              if (info.topActivity != null) {
-                                  out.append("\n顶部：").append(info.topActivity.getClassName());
-                              }
-                          } catch (Exception ignored) {
+              // ---------- 后台保活 WebView ----------
+
+              private String readAsset(String path) {
+                  try {
+                      InputStream in = getAssets().open(path);
+                      ByteArrayOutputStream out = new ByteArrayOutputStream();
+                      byte[] buf = new byte[8192];
+                      int n;
+                      while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                      in.close();
+                      return out.toString("UTF-8");
+                  } catch (Exception e) {
+                      return "";
+                  }
+              }
+
+              private String wrapScript(String js, int index) {
+                  String key = "__ovoInjected" + index;
+                  return "(function(){if(window." + key + ")return;window." + key + "=true;\n" + js + "\n})();";
+              }
+
+              /** 和 MainActivity 一样，先加载执行器再加载 assets/extra 里的其他油猴脚本 */
+              private void loadKeepAliveScripts() {
+                  if (!keepAliveScripts.isEmpty()) return;
+                  int index = 0;
+                  String main = readAsset("executor.js");
+                  if (!main.isEmpty()) keepAliveScripts.add(wrapScript(main, index++));
+                  try {
+                      String[] extras = getAssets().list("extra");
+                      if (extras != null) {
+                          Arrays.sort(extras);
+                          for (String name : extras) {
+                              String js = readAsset("extra/" + name);
+                              if (!js.isEmpty()) keepAliveScripts.add(wrapScript(js, index++));
                           }
                       }
+                  } catch (Exception ignored) {
                   }
-                  return out.toString();
+              }
+
+              /** 网页脚本通过 window.PgBridge.setStatus(kind, text) 上报状态——和 MainActivity 里的桥完全一样 */
+              public class KeepAliveBridge {
+                  @JavascriptInterface
+                  public void setStatus(String kind, String text) {
+                      StatusHub.set(kind, text);
+                  }
+              }
+
+              @SuppressWarnings("deprecation")
+              private void configureKeepAliveWeb(final WebView w) {
+                  WebSettings s = w.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  String ua = s.getUserAgentString();
+                  ua = ua.replace("; wv", "").replaceAll("Version/[0-9.]+ ", "");
+                  s.setUserAgentString(ua);
+
+                  CookieManager cm = CookieManager.getInstance();
+                  cm.setAcceptCookie(true);
+                  cm.setAcceptThirdPartyCookies(w, true);
+
+                  try {
+                      if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+                          WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, Collections.<String>emptySet());
+                      }
+                  } catch (Throwable ignored) {
+                  }
+
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+                  }
+
+                  w.addJavascriptInterface(new KeepAliveBridge(), "PgBridge");
+
+                  loadKeepAliveScripts();
+                  keepAliveDocStartInjected = false;
+                  if (!keepAliveScripts.isEmpty()) {
+                      try {
+                          if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                              Set<String> origins = new HashSet<String>();
+                              origins.add(ORIGIN);
+                              for (String js : keepAliveScripts) {
+                                  WebViewCompat.addDocumentStartJavaScript(w, js, origins);
+                              }
+                              keepAliveDocStartInjected = true;
+                          }
+                      } catch (Throwable t) {
+                          keepAliveDocStartInjected = false;
+                      }
+                  }
+
+                  w.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                          injectKeepAliveFallback(view, url);
+                      }
+
+                      @Override
+                      public void onPageFinished(WebView view, String url) {
+                          injectKeepAliveFallback(view, url);
+                      }
+                  });
+                  w.setWebChromeClient(new WebChromeClient());
+              }
+
+              private void injectKeepAliveFallback(WebView view, String url) {
+                  if (keepAliveDocStartInjected || keepAliveScripts.isEmpty() || url == null || !url.startsWith(ORIGIN)) {
+                      return;
+                  }
+                  for (String js : keepAliveScripts) view.evaluateJavascript(js, null);
               }
 
               /**
-               * Bring the existing OVO task forward through AppTask.startActivity.
-               * Unlike starting from the service with NEW_TASK, this explicitly targets
-               * the already-running task and passes launch bounds through that task API.
+               * 创建（如果还没创建）并挂载后台保活 WebView。窗口尺寸用真实屏幕大小，避免
+               * 页面按小尺寸视口渲染导致布局/虚拟滚动异常；靠 alpha=0 和不可点/不可聚焦
+               * 让它不挡住、不抢占任何东西，纯粹在后台跑。
                */
-              private boolean startExistingTaskWithBounds(Intent intent, android.os.Bundle options) {
-                  ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-                  if (am == null) return false;
-                  List<ActivityManager.AppTask> tasks = am.getAppTasks();
-                  for (ActivityManager.AppTask task : tasks) {
-                      try {
-                          ActivityManager.RecentTaskInfo info = task.getTaskInfo();
-                          if (info == null || info.baseActivity == null) continue;
-                          if (!getPackageName().equals(info.baseActivity.getPackageName())) continue;
-                          if (!MainActivity.class.getName().equals(info.baseActivity.getClassName())) continue;
-                          task.startActivity(this, intent, options);
-                          return true;
-                      } catch (Exception ignored) {
-                      }
+              @SuppressWarnings("deprecation")
+              private void ensureKeepAliveWebView() {
+                  if (keepAliveWeb != null || wm == null) return;
+                  if (!Settings.canDrawOverlays(this)) return;
+                  try {
+                      DisplayMetrics dm = getResources().getDisplayMetrics();
+                      int type = Build.VERSION.SDK_INT >= 26
+                              ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                              : WindowManager.LayoutParams.TYPE_PHONE;
+                      keepAliveLp = new WindowManager.LayoutParams(
+                              dm.widthPixels, dm.heightPixels, type,
+                              WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                      | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                                      | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                              PixelFormat.TRANSLUCENT);
+                      keepAliveLp.gravity = Gravity.TOP | Gravity.START;
+                      keepAliveLp.x = 0;
+                      keepAliveLp.y = 0;
+
+                      WebView w = new WebView(this);
+                      w.setAlpha(0f);
+                      configureKeepAliveWeb(w);
+                      wm.addView(w, keepAliveLp);
+                      keepAliveWeb = w;
+                      w.loadUrl(START_URL);
+                  } catch (Exception ex) {
+                      keepAliveWeb = null;
                   }
-                  return false;
+              }
+
+              /** 关闭设置里把开关关掉，或者服务销毁时，把这个保活 WebView 彻底拆掉，省电省内存 */
+              private void teardownKeepAliveWebView() {
+                  if (keepAliveWeb == null) return;
+                  try {
+                      wm.removeView(keepAliveWeb);
+                  } catch (Exception ignored) {
+                  }
+                  try {
+                      keepAliveWeb.destroy();
+                  } catch (Exception ignored) {
+                  }
+                  keepAliveWeb = null;
               }
 
               // ---------- 悬浮状态点 ----------
@@ -801,7 +940,10 @@ jobs:
                       openApp();
                       return;
                   }
-                  if (isFlashEnabled() && !MainActivity.isForeground()) {
+                  if (isKeepAliveEnabled() && keepAliveWeb != null) {
+                      // 保活 WebView 一直在跑，不需要闪回就是最新状态。
+                      fetchSnapshot();
+                  } else if (isFlashEnabled() && !MainActivity.isForeground()) {
                       flashThenFetch();
                   } else {
                       fetchSnapshot();
@@ -827,28 +969,7 @@ jobs:
                               | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                               | Intent.FLAG_ACTIVITY_SINGLE_TOP
                               | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-                      if (isFreeformTestEnabled()) {
-                          DisplayMetrics dm = getResources().getDisplayMetrics();
-                          float d = dm.density;
-                          int winW = (int) (320 * d);
-                          int winH = (int) (480 * d);
-                          int x = Math.max(0, dm.widthPixels - winW - (int) (12 * d));
-                          int y = Math.max(0, (dm.heightPixels - winH) / 2);
-                          ActivityOptions options = ActivityOptions.makeBasic();
-                          options.setLaunchBounds(new Rect(x, y, x + winW, y + winH));
-
-                          // AppTask API targets the already-running task directly.
-                          // Keep the old launch path as a fallback on OEM builds that reject it.
-                          Intent taskIntent = new Intent(this, MainActivity.class);
-                          taskIntent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                                  | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                                  | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-                          if (!startExistingTaskWithBounds(taskIntent, options.toBundle())) {
-                              startActivity(i, options.toBundle());
-                          }
-                      } else {
-                          startActivity(i);
-                      }
+                      startActivity(i);
                   } catch (Exception ignored) {
                       fetchSnapshot();
                       return;
@@ -885,9 +1006,15 @@ jobs:
                   }, FLASH_POLL_MS);
               }
 
+              /** 优先用保活 WebView（一直在跑、理论上不被节流），没有就退回 MainActivity 当前的 WebView */
+              private WebView snapshotSource() {
+                  if (keepAliveWeb != null) return keepAliveWeb;
+                  return MainActivity.webRef;
+              }
+
               /** 当场向网页取最新状态，弹小卡片，不跳转 */
               private void fetchSnapshot() {
-                  WebView web = MainActivity.webRef;
+                  WebView web = snapshotSource();
                   if (web == null) {
                       showCard(null, "网页没有在运行（App 可能已被系统回收）。点「回到 App」重新打开。");
                       return;
@@ -1001,27 +1128,25 @@ jobs:
                   });
                   panel.addView(flashBox);
 
-                  CheckBox freeformBox = new CheckBox(this);
-                  freeformBox.setText("闪回尝试系统自由窗口（实验）");
-                  freeformBox.setChecked(sp.getBoolean(PREF_FREEFORM_TEST, false));
-                  freeformBox.setPadding(0, (int) (6 * d), 0, 0);
-                  freeformBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                  CheckBox keepAliveBox = new CheckBox(this);
+                  keepAliveBox.setText("后台常驻保活网页（持续更新状态，不用闪回，更费电）");
+                  keepAliveBox.setChecked(sp.getBoolean(PREF_KEEPALIVE, false));
+                  keepAliveBox.setPadding(0, (int) (14 * d), 0, 0);
+                  keepAliveBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
                       @Override
                       public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                          sp.edit().putBoolean(PREF_FREEFORM_TEST, isChecked).apply();
+                          sp.edit().putBoolean(PREF_KEEPALIVE, isChecked).apply();
+                          if (isChecked) {
+                              ensureKeepAliveWebView();
+                          } else {
+                              teardownKeepAliveWebView();
+                          }
                       }
                   });
-                  panel.addView(freeformBox);
-
-                  TextView diagnostic = new TextView(this);
-                  diagnostic.setText(freeformDiagnostics());
-                  diagnostic.setTextSize(11);
-                  diagnostic.setTextColor(0xFF52525B);
-                  diagnostic.setPadding(0, (int) (10 * d), 0, 0);
-                  panel.addView(diagnostic);
+                  panel.addView(keepAliveBox);
 
                   TextView hint = new TextView(this);
-                  hint.setText("自由窗口实验仅在开启闪回时生效：现在会优先通过系统 AppTask 接口唤回已有任务，并附带小窗口边界；若设备拒绝则回退旧启动方式。诊断信息可帮助判断系统是否公开报告自由窗口能力。");
+                  hint.setText("关掉「闪回」也能点一下看卡片，只是数据可能是后台限流前的旧值；关掉「状态卡片」则点一下直接回到 App。\n\n保活网页是实验性功能：常驻一个看不见、点不到的网页副本，靠透明度而不是显示/隐藏来避免被系统限流，省去闪回这一步；会一直耗电耗流量，不确定的话先别开。");
                   hint.setTextSize(12);
                   hint.setTextColor(0xFF6B6B76);
                   hint.setPadding(0, (int) (10 * d), 0, (int) (4 * d));
@@ -1095,6 +1220,7 @@ jobs:
 
               private void shutdown() {
                   removeBall();
+                  teardownKeepAliveWebView();
                   stopForeground(true);
                   stopSelf();
                   android.os.Process.killProcess(android.os.Process.myPid());
@@ -1103,6 +1229,7 @@ jobs:
               @Override
               public void onDestroy() {
                   removeBall();
+                  teardownKeepAliveWebView();
                   if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
                   super.onDestroy();
               }
