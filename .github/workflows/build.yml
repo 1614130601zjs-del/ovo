@@ -520,6 +520,7 @@ jobs:
           cat > app/src/main/java/dev/ovo/executor/OverlayService.java <<'__OVO_EOF__'
           package dev.ovo.executor;
 
+          import android.app.ActivityManager;
           import android.app.ActivityOptions;
           import android.app.Notification;
           import android.app.NotificationChannel;
@@ -531,6 +532,7 @@ jobs:
           import android.graphics.PixelFormat;
           import android.graphics.Rect;
           import android.graphics.Typeface;
+          import android.content.pm.PackageManager;
           import android.graphics.drawable.GradientDrawable;
           import android.os.Build;
           import android.os.Handler;
@@ -555,6 +557,8 @@ jobs:
           import android.widget.Toast;
 
           import org.json.JSONObject;
+
+          import java.util.List;
 
           /** 前台服务：保活 + 显示悬浮状态点 */
           public class OverlayService extends Service {
@@ -650,6 +654,57 @@ jobs:
               /** Experimental: request a small freeform window for the flashback. */
               private boolean isFreeformTestEnabled() {
                   return prefs().getBoolean(PREF_FREEFORM_TEST, false);
+              }
+
+              /** Read public system capability and this app's task identity for on-device diagnosis. */
+              private String freeformDiagnostics() {
+                  boolean supported = getPackageManager().hasSystemFeature(
+                          PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT);
+                  ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+                  List<ActivityManager.AppTask> tasks = am == null ? null : am.getAppTasks();
+                  StringBuilder out = new StringBuilder();
+                  out.append("系统报告自由窗口能力：").append(supported ? "支持" : "未报告支持");
+                  out.append("\nOVO 任务数量：").append(tasks == null ? 0 : tasks.size());
+                  if (tasks != null) {
+                      for (ActivityManager.AppTask task : tasks) {
+                          try {
+                              ActivityManager.RecentTaskInfo info = task.getTaskInfo();
+                              if (info == null) continue;
+                              out.append("\n任务 ID：").append(info.id);
+                              if (info.baseActivity != null) {
+                                  out.append("\n入口：").append(info.baseActivity.getClassName());
+                              }
+                              if (info.topActivity != null) {
+                                  out.append("\n顶部：").append(info.topActivity.getClassName());
+                              }
+                          } catch (Exception ignored) {
+                          }
+                      }
+                  }
+                  return out.toString();
+              }
+
+              /**
+               * Bring the existing OVO task forward through AppTask.startActivity.
+               * Unlike starting from the service with NEW_TASK, this explicitly targets
+               * the already-running task and passes launch bounds through that task API.
+               */
+              private boolean startExistingTaskWithBounds(Intent intent, android.os.Bundle options) {
+                  ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+                  if (am == null) return false;
+                  List<ActivityManager.AppTask> tasks = am.getAppTasks();
+                  for (ActivityManager.AppTask task : tasks) {
+                      try {
+                          ActivityManager.RecentTaskInfo info = task.getTaskInfo();
+                          if (info == null || info.baseActivity == null) continue;
+                          if (!getPackageName().equals(info.baseActivity.getPackageName())) continue;
+                          if (!MainActivity.class.getName().equals(info.baseActivity.getClassName())) continue;
+                          task.startActivity(this, intent, options);
+                          return true;
+                      } catch (Exception ignored) {
+                      }
+                  }
+                  return false;
               }
 
               // ---------- 悬浮状态点 ----------
@@ -779,7 +834,15 @@ jobs:
                           int y = Math.max(0, (dm.heightPixels - winH) / 2);
                           ActivityOptions options = ActivityOptions.makeBasic();
                           options.setLaunchBounds(new Rect(x, y, x + winW, y + winH));
-                          startActivity(i, options.toBundle());
+
+                          // AppTask API targets the already-running task directly.
+                          // Keep the old launch path as a fallback on OEM builds that reject it.
+                          Intent taskIntent = new Intent(this, MainActivity.class);
+                          taskIntent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                                  | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                          if (!startExistingTaskWithBounds(taskIntent, options.toBundle())) {
+                              startActivity(i, options.toBundle());
+                          }
                       } else {
                           startActivity(i);
                       }
@@ -947,8 +1010,15 @@ jobs:
                   });
                   panel.addView(freeformBox);
 
+                  TextView diagnostic = new TextView(this);
+                  diagnostic.setText(freeformDiagnostics());
+                  diagnostic.setTextSize(11);
+                  diagnostic.setTextColor(0xFF52525B);
+                  diagnostic.setPadding(0, (int) (10 * d), 0, 0);
+                  panel.addView(diagnostic);
+
                   TextView hint = new TextView(this);
-                  hint.setText("自由窗口实验仅在开启闪回时生效，系统可能忽略窗口尺寸而仍全屏；关掉实验即可恢复原闪回行为。关掉「闪回」也能点一下看卡片。");
+                  hint.setText("自由窗口实验仅在开启闪回时生效：现在会优先通过系统 AppTask 接口唤回已有任务，并附带小窗口边界；若设备拒绝则回退旧启动方式。诊断信息可帮助判断系统是否公开报告自由窗口能力。");
                   hint.setTextSize(12);
                   hint.setTextColor(0xFF6B6B76);
                   hint.setPadding(0, (int) (10 * d), 0, (int) (4 * d));
