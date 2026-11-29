@@ -750,19 +750,6 @@ jobs:
 
               // ---------- 常驻单网页模式 ----------
 
-              /** 显式同步系统栏，避免回前台时状态栏沿用旧窗口配置。 */
-              private void syncSystemBars() {
-                  if (Build.VERSION.SDK_INT >= 21) {
-                      getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
-                      getWindow().setStatusBarColor(android.graphics.Color.WHITE);
-                      getWindow().setNavigationBarColor(android.graphics.Color.WHITE);
-                  }
-                  if (Build.VERSION.SDK_INT >= 23) {
-                      getWindow().getDecorView().setSystemUiVisibility(
-                              View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-                  }
-              }
-
               private String readAsset(String path) {
                   try {
                       InputStream in = getAssets().open(path);
@@ -1550,6 +1537,19 @@ jobs:
                   for (String js : scripts) view.evaluateJavascript(js, null);
               }
 
+              /** 显式同步系统栏，避免回前台时状态栏沿用旧窗口配置。 */
+              private void syncSystemBars() {
+                  if (Build.VERSION.SDK_INT >= 21) {
+                      getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                      getWindow().setStatusBarColor(android.graphics.Color.WHITE);
+                      getWindow().setNavigationBarColor(android.graphics.Color.WHITE);
+                  }
+                  if (Build.VERSION.SDK_INT >= 23) {
+                      getWindow().getDecorView().setSystemUiVisibility(
+                              View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+                  }
+              }
+
               @Override
               protected void onResume() {
                   super.onResume();
@@ -1567,9 +1567,7 @@ jobs:
                       else startService(i);
                   } catch (Exception ignored) {
                   }
-                  if (singleWebMode) {
-                      OverlayService.notifyMainForeground();
-                  } else {
+                  if (!singleWebMode) {
                       // 回到应用 = 已查看，灰掉“成功/失败”状态
                       web.evaluateJavascript("window.__pgAck&&window.__pgAck()", null);
                   }
@@ -1579,7 +1577,24 @@ jobs:
               protected void onPause() {
                   super.onPause();
                   if (activeInstance == this) activeInstance = null;
-                  if (singleWebMode) {
+              }
+
+              /**
+               * onResume/onPause 只代表"生命周期进入了前台/后台"，和画面真正切换完成
+               * 不是同一个时间点——尤其是厂商自己的切换动画，会让 onResume 提前触发、
+               * onPause 滞后触发，两边快慢不一致，导致常驻网页的显隐和系统动画对不上，
+               * 看起来一卡一顿。onWindowFocusChanged 才是"窗口真的可见可交互了/真的
+               * 不是了"这个事实的信号，改用它来触发常驻网页的显隐切换，理论上应该更贴合
+               * 系统动画的真实进度。（副作用：下拉通知栏等临时抢焦点的情况也会触发一次
+               * 短暂切换，如果观察到下拉通知栏时网页跟着闪一下，是这个原因。）
+               */
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (!singleWebMode) return;
+                  if (hasFocus) {
+                      OverlayService.notifyMainForeground();
+                  } else {
                       OverlayService.notifyMainBackground();
                   }
               }
