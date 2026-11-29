@@ -562,7 +562,7 @@ jobs:
               private static final String PREF_FLASH = "flashEnabled";
               private static final long LONG_PRESS_MS = 450;
               /** 确认真的切到前台之后，再给页面多少时间把积压的网络读取处理完，再退回后台 */
-              private static final long FLASH_MS = 900;
+              private static final long FLASH_MS = 400;
               /** 每隔多久查一次"切到前台了没" */
               private static final long FLASH_POLL_MS = 50;
               /** 最多等它切到前台多久；超过还没切过去就放弃这次闪回，别一直卡着 */
@@ -777,11 +777,9 @@ jobs:
                */
               private void waitForForegroundThenMinimize(final long waitedMs) {
                   if (MainActivity.isForeground()) {
-                      Toast.makeText(this, "🟢已到前台，" + FLASH_MS + "ms后尝试退回", Toast.LENGTH_SHORT).show();
                       handler.postDelayed(new Runnable() {
                           @Override
                           public void run() {
-                              Toast.makeText(OverlayService.this, "🔵正在调用退回后台", Toast.LENGTH_SHORT).show();
                               MainActivity.requestMinimize();
                               fetchSnapshot();
                           }
@@ -789,7 +787,6 @@ jobs:
                       return;
                   }
                   if (waitedMs >= FLASH_MAX_WAIT_MS) {
-                      Toast.makeText(this, "🔴等超时，没确认到前台，放弃闪回", Toast.LENGTH_SHORT).show();
                       fetchSnapshot();
                       return;
                   }
