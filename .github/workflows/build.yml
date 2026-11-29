@@ -364,7 +364,8 @@ jobs:
                   if (message == null && snap != null && snap.has("age")) {
                       long age = snap.optLong("age", 0);
                       String ageText = age < 90 ? age + " 秒" : (age / 60) + " 分钟";
-                      card.addView(text(ctx, "页面已加载 " + ageText + " · 连接：" + snap.optString("conn", "?"), 11, MUTED, false),
+                      card.addView(text(ctx, "页面已加载 " + ageText + " · 连接：" + snap.optString("conn", "?")
+                              + (snap.optBoolean("restored") ? " · 记录来自页面重载前" : ""), 11, MUTED, false),
                               lp(0, (int) (8 * d), 0, 0));
                   }
 
@@ -854,7 +855,7 @@ jobs:
                       sharedLp.y = 0;
 
                       WebView w = new WebView(this);
-                      w.setAlpha(0f);
+                      w.setAlpha(0.01f);
                       configureSharedWeb(w);
                       // 可交互时这个窗口是可聚焦的，物理返回键会先送到它这里而不是
                       // MainActivity，所以得自己接住，效果和经典模式下 onBackPressed
@@ -894,7 +895,7 @@ jobs:
                       return;
                   }
                   sharedInteractive = interactive;
-                  sharedWeb.setAlpha(interactive ? 1f : 0f);
+                  sharedWeb.setAlpha(interactive ? 1f : 0.01f);
                   int flags = WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
                   if (!interactive) {
                       flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -1562,13 +1563,47 @@ jobs:
 
           BLOCK = r'''    let __ovoResult = null;
               let __ovoLast = "";
+              // 把“最新一条记录”和“没看过的成功/失败”存进 localStorage：网页被刷新/重载后不丢
+              const __OVO_KEY = "__ovo_state_v1";
+              function __ovoLoad() {
+                  try { return JSON.parse(localStorage.getItem(__OVO_KEY) || "{}") || {}; } catch (_) { return {}; }
+              }
+              function __ovoSave(patch) {
+                  try {
+                      const cur = __ovoLoad();
+                      for (const key of Object.keys(patch)) cur[key] = patch[key];
+                      localStorage.setItem(__OVO_KEY, JSON.stringify(cur));
+                  } catch (_) {}
+              }
+              try {
+                  const saved = __ovoLoad();
+                  if (saved.pending && (saved.pending.kind === "success" || saved.pending.kind === "error")) {
+                      __ovoResult = { kind: saved.pending.kind, message: String(saved.pending.message || "") };
+                  }
+              } catch (_) {}
               function __ovoNote(activity) {
                   if (!activity) return;
+                  const num = v => (Number.isFinite(v) ? v : -1);
                   if (activity.result === "success") {
                       __ovoResult = { kind: "success", message: "" };
                   } else if (activity.result === "error" && activity.message !== "已取消") {
                       __ovoResult = { kind: "error", message: String(activity.message || "") };
+                  } else {
+                      return;
                   }
+                  __ovoSave({
+                      pending: __ovoResult,
+                      last: {
+                          model: String(activity.model || ""),
+                          result: String(activity.result || ""),
+                          message: String(activity.message || ""),
+                          at: Date.now(),
+                          stream: !!activity.stream,
+                          inputTokens: num(activity.inputTokens),
+                          outputTokens: num(activity.outputTokens),
+                          durationMS: num(activity.durationMS)
+                      }
+                  });
               }
               function __ovoKind() {
                   if (state.active.size) return { kind: "running", text: "" };
@@ -1586,6 +1621,7 @@ jobs:
               function __ovoAck() {
                   if (__ovoResult && !state.active.size) {
                       __ovoResult = null;
+                      __ovoSave({ pending: null });
                       __ovoReport();
                   }
               }
@@ -1615,6 +1651,12 @@ jobs:
                           outputTokens: num(a.outputTokens),
                           durationMS: num(a.durationMS)
                       };
+                  } else {
+                      const sv = __ovoLoad().last;
+                      if (sv) {
+                          out.last = sv;
+                          out.restored = true;
+                      }
                   }
                   return out;
               }
