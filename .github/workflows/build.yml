@@ -120,6 +120,7 @@ jobs:
                   <activity
                       android:name=".MainActivity"
                       android:exported="true"
+                      android:resizeableActivity="true"
                       android:launchMode="singleTask"
                       android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density"
                       android:windowSoftInputMode="adjustResize">
@@ -519,6 +520,7 @@ jobs:
           cat > app/src/main/java/dev/ovo/executor/OverlayService.java <<'__OVO_EOF__'
           package dev.ovo.executor;
 
+          import android.app.ActivityOptions;
           import android.app.Notification;
           import android.app.NotificationChannel;
           import android.app.NotificationManager;
@@ -527,6 +529,7 @@ jobs:
           import android.content.Intent;
           import android.content.SharedPreferences;
           import android.graphics.PixelFormat;
+          import android.graphics.Rect;
           import android.graphics.Typeface;
           import android.graphics.drawable.GradientDrawable;
           import android.os.Build;
@@ -560,6 +563,7 @@ jobs:
               private static final String PREFS = "ovo";
               private static final String PREF_CARD = "cardEnabled";
               private static final String PREF_FLASH = "flashEnabled";
+              private static final String PREF_FREEFORM_TEST = "freeformFlashTest";
               private static final long LONG_PRESS_MS = 450;
               /** 确认真的切到前台之后，再给页面多少时间把积压的网络读取处理完，再退回后台 */
               private static final long FLASH_MS = 400;
@@ -641,6 +645,11 @@ jobs:
 
               private boolean isFlashEnabled() {
                   return prefs().getBoolean(PREF_FLASH, false);
+              }
+
+              /** Experimental: request a small freeform window for the flashback. */
+              private boolean isFreeformTestEnabled() {
+                  return prefs().getBoolean(PREF_FREEFORM_TEST, false);
               }
 
               // ---------- 悬浮状态点 ----------
@@ -761,7 +770,19 @@ jobs:
                       i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                               | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                               | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                      startActivity(i);
+                      if (isFreeformTestEnabled()) {
+                          DisplayMetrics dm = getResources().getDisplayMetrics();
+                          float d = dm.density;
+                          int winW = (int) (320 * d);
+                          int winH = (int) (480 * d);
+                          int x = Math.max(0, dm.widthPixels - winW - (int) (12 * d));
+                          int y = Math.max(0, (dm.heightPixels - winH) / 2);
+                          ActivityOptions options = ActivityOptions.makeBasic();
+                          options.setLaunchBounds(new Rect(x, y, x + winW, y + winH));
+                          startActivity(i, options.toBundle());
+                      } else {
+                          startActivity(i);
+                      }
                   } catch (Exception ignored) {
                       fetchSnapshot();
                       return;
@@ -914,8 +935,20 @@ jobs:
                   });
                   panel.addView(flashBox);
 
+                  CheckBox freeformBox = new CheckBox(this);
+                  freeformBox.setText("闪回尝试系统自由窗口（实验）");
+                  freeformBox.setChecked(sp.getBoolean(PREF_FREEFORM_TEST, false));
+                  freeformBox.setPadding(0, (int) (6 * d), 0, 0);
+                  freeformBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                      @Override
+                      public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                          sp.edit().putBoolean(PREF_FREEFORM_TEST, isChecked).apply();
+                      }
+                  });
+                  panel.addView(freeformBox);
+
                   TextView hint = new TextView(this);
-                  hint.setText("关掉「闪回」也能点一下看卡片，只是数据可能是后台限流前的旧值；关掉「状态卡片」则点一下直接回到 App。");
+                  hint.setText("自由窗口实验仅在开启闪回时生效，系统可能忽略窗口尺寸而仍全屏；关掉实验即可恢复原闪回行为。关掉「闪回」也能点一下看卡片。");
                   hint.setTextSize(12);
                   hint.setTextColor(0xFF6B6B76);
                   hint.setPadding(0, (int) (10 * d), 0, (int) (4 * d));
