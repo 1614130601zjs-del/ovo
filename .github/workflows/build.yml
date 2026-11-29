@@ -750,6 +750,19 @@ jobs:
 
               // ---------- 常驻单网页模式 ----------
 
+              /** 显式同步系统栏，避免回前台时状态栏沿用旧窗口配置。 */
+              private void syncSystemBars() {
+                  if (Build.VERSION.SDK_INT >= 21) {
+                      getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                      getWindow().setStatusBarColor(android.graphics.Color.WHITE);
+                      getWindow().setNavigationBarColor(android.graphics.Color.WHITE);
+                  }
+                  if (Build.VERSION.SDK_INT >= 23) {
+                      getWindow().getDecorView().setSystemUiVisibility(
+                              View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+                  }
+              }
+
               private String readAsset(String path) {
                   try {
                       InputStream in = getAssets().open(path);
@@ -1418,6 +1431,7 @@ jobs:
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+                  syncSystemBars();
                   singleWebMode = getSharedPreferences("ovo", MODE_PRIVATE).getBoolean("singleWebviewMode", false);
                   if (Build.VERSION.SDK_INT >= 33
                           && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -1540,6 +1554,7 @@ jobs:
               protected void onResume() {
                   super.onResume();
                   activeInstance = this;
+                  syncSystemBars();
                   if (!askedOverlay && !Settings.canDrawOverlays(this)) {
                       askedOverlay = true;
                       Toast.makeText(this, "请允许「显示在其他应用上层」，用来显示悬浮状态点", Toast.LENGTH_LONG).show();
