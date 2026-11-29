@@ -361,6 +361,13 @@ jobs:
                       fill(ctx, card, snap, d);
                   }
 
+                  if (message == null && snap != null && snap.has("age")) {
+                      long age = snap.optLong("age", 0);
+                      String ageText = age < 90 ? age + " 秒" : (age / 60) + " 分钟";
+                      card.addView(text(ctx, "页面已加载 " + ageText + " · 连接：" + snap.optString("conn", "?"), 11, MUTED, false),
+                              lp(0, (int) (8 * d), 0, 0));
+                  }
+
                   // 按钮行
                   LinearLayout buttons = new LinearLayout(ctx);
                   buttons.setOrientation(LinearLayout.HORIZONTAL);
@@ -1584,7 +1591,7 @@ jobs:
               }
               function __ovoSnapshot() {
                   const k = __ovoKind();
-                  const out = { kind: k.kind, text: k.text, running: null, last: null, now: Date.now() };
+                  const out = { kind: k.kind, text: k.text, running: null, last: null, now: Date.now(), age: Math.round(performance.now() / 1000), conn: String(state.status), path: location.pathname };
                   if (state.active.size) {
                       let since = Infinity;
                       for (const v of state.active.values()) {
