@@ -554,7 +554,6 @@ jobs:
           import android.widget.FrameLayout;
           import android.widget.LinearLayout;
           import android.widget.TextView;
-          import android.widget.Toast;
 
           import org.json.JSONObject;
 
@@ -821,10 +820,13 @@ jobs:
               /** 真的把 App 闪回前台一下，给页面时间把积压的网络读取处理完，再自动退回后台 */
               private void flashThenFetch() {
                   try {
+                      // 闪回是自动触发的，不是用户主动点开 App，所以把转场动画关掉，
+                      // 看起来更像"原地刷新"而不是"跳转页面"。
                       Intent i = new Intent(this, MainActivity.class);
                       i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                               | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                              | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                              | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                              | Intent.FLAG_ACTIVITY_NO_ANIMATION);
                       if (isFreeformTestEnabled()) {
                           DisplayMetrics dm = getResources().getDisplayMetrics();
                           float d = dm.density;
@@ -839,7 +841,8 @@ jobs:
                           // Keep the old launch path as a fallback on OEM builds that reject it.
                           Intent taskIntent = new Intent(this, MainActivity.class);
                           taskIntent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                                  | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                                  | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                  | Intent.FLAG_ACTIVITY_NO_ANIMATION);
                           if (!startExistingTaskWithBounds(taskIntent, options.toBundle())) {
                               startActivity(i, options.toBundle());
                           }
