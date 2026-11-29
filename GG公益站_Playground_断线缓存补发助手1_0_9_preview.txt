@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GG公益站 Playground 断线缓存补发助手
 // @namespace    pg-cache-companion
-// @version      1.0.12
+// @version      1.0.13
 // @description  配合 GG公益站 Playground Executor 使用：缓存完整原始响应体，IndexedDB 持久化，按请求模型匹配补发；文本解析仅用于查看和复制，支持分段复制长回复。
 // @match        https://aistudio.google.com/*
 // @run-at       document-start
@@ -575,6 +575,8 @@
                 if (realContentStart >= 0) t = t.slice(realContentStart);
             }
             t = stripTagBlocks(t, "thinking");
+            t = stripTagBlocks(t, "blend");
+            t = stripTagBlocks(t, "electric");
         }
         if (f.imgthink) t = stripTagBlocks(t, "imgthink");
         if (f.comments) {
@@ -731,7 +733,7 @@
         masterLabel.style.flexBasis = "100%";
         filterBox.append(
             masterLabel,
-            mkCheck("去掉思维链（prelude / thinking）", "thinking"),
+            mkCheck("去掉思维链", "thinking"),
             mkCheck("去掉草稿注释", "comments"),
             mkCheck("去掉生图思考", "imgthink"),
             mkCheck("去掉 title/image 绘图行", "imgtags"),
