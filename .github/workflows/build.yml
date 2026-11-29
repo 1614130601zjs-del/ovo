@@ -540,6 +540,7 @@ jobs:
           import android.provider.Settings;
           import android.util.DisplayMetrics;
           import android.view.Gravity;
+          import android.view.KeyEvent;
           import android.view.MotionEvent;
           import android.view.View;
           import android.view.ViewGroup;
@@ -579,7 +580,7 @@ jobs:
               private static final String PREFS = "ovo";
               private static final String PREF_CARD = "cardEnabled";
               private static final String PREF_FLASH = "flashEnabled";
-              private static final String PREF_KEEPALIVE = "keepAliveWebview";
+              private static final String PREF_SINGLE_WEB = "singleWebviewMode";
               private static final long LONG_PRESS_MS = 450;
               /** 确认真的切到前台之后，再给页面多少时间把积压的网络读取处理完，再退回后台 */
               private static final long FLASH_MS = 400;
@@ -598,17 +599,24 @@ jobs:
               private View popupRoot;
               private final Handler handler = new Handler(Looper.getMainLooper());
 
+              /** 给 MainActivity 在"常驻单网页模式"下转发前台/后台事件用 */
+              private static OverlayService activeService;
+
               /**
-               * 后台常驻的"保活"WebView：和悬浮点一样挂在 WindowManager 上，但始终保持
-               * View.VISIBLE/已附加，只靠 alpha=0 + 不可点不可聚焦让它视觉上隐身——
-               * 不走 INVISIBLE/GONE 或真的移出屏幕，是因为 Chromium 判断"标签页是否该被
-               * 节流"看的是 Android 层面的真实可见性回调，alpha 改变不会触发那个回调，
-               * 所以理论上它能一直正常运行，不需要像闪回那样真的切一次前台。
+               * 常驻单网页模式下，真正的那一个网页就活在这里，全程不换父容器、不改尺寸
+               * （一直是整屏大小），只靠 alpha + 是否可点/可聚焦在"背景安静跑"和"可以
+               * 操作"两种状态之间切换——不走 INVISIBLE/GONE 或真的挪位置，是因为
+               * Chromium 判断"要不要节流"看的是 Android 层面真实的可见性回调，
+               * alpha 改变不会触发那个回调，理论上能一直正常运行；而不换容器也不改
+               * 尺寸是为了避免之前那次"搬家"导致的卡顿、以及"不可聚焦导致粘贴失效"。
                */
-              private WebView keepAliveWeb;
-              private WindowManager.LayoutParams keepAliveLp;
-              private final List<String> keepAliveScripts = new ArrayList<String>();
-              private boolean keepAliveDocStartInjected;
+              private WebView sharedWeb;
+              private WindowManager.LayoutParams sharedLp;
+              private boolean sharedInteractive;
+              /** MainActivity 比 sharedWeb 先准备好时，先记下来，网页建好了再补一次 */
+              private boolean pendingInteractive;
+              private final List<String> sharedScripts = new ArrayList<String>();
+              private boolean sharedDocStartInjected;
 
               private float downX, downY;
               private int startX, startY;
@@ -623,12 +631,30 @@ jobs:
               @Override
               public void onCreate() {
                   super.onCreate();
+                  activeService = this;
                   wm = (WindowManager) getSystemService(WINDOW_SERVICE);
                   startForeground(1, buildNotification());
                   PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
                   wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ovo:executor");
                   wakeLock.setReferenceCounted(false);
                   wakeLock.acquire();
+              }
+
+              /** MainActivity 在"常驻单网页模式"下 onResume 时调用：把网页切到可见可操作 */
+              public static void notifyMainForeground() {
+                  OverlayService s = activeService;
+                  if (s == null) return;
+                  s.setSharedInteractive(true);
+                  if (s.sharedWeb != null) {
+                      // 回到应用 = 已查看，灰掉“成功/失败”状态；和经典模式下的逻辑一致
+                      s.sharedWeb.evaluateJavascript("window.__pgAck&&window.__pgAck()", null);
+                  }
+              }
+
+              /** MainActivity 在"常驻单网页模式"下 onPause 时调用：把网页切回隐形、不可点 */
+              public static void notifyMainBackground() {
+                  OverlayService s = activeService;
+                  if (s != null) s.setSharedInteractive(false);
               }
 
               @Override
@@ -638,7 +664,7 @@ jobs:
                       return START_NOT_STICKY;
                   }
                   if (ball == null) addBall();
-                  if (isKeepAliveEnabled()) ensureKeepAliveWebView();
+                  if (isSingleWebMode()) ensureSharedWebView();
                   return START_STICKY;
               }
 
@@ -679,11 +705,11 @@ jobs:
                   return prefs().getBoolean(PREF_FLASH, false);
               }
 
-              private boolean isKeepAliveEnabled() {
-                  return prefs().getBoolean(PREF_KEEPALIVE, false);
+              private boolean isSingleWebMode() {
+                  return prefs().getBoolean(PREF_SINGLE_WEB, false);
               }
 
-              // ---------- 后台保活 WebView ----------
+              // ---------- 常驻单网页模式 ----------
 
               private String readAsset(String path) {
                   try {
@@ -705,18 +731,18 @@ jobs:
               }
 
               /** 和 MainActivity 一样，先加载执行器再加载 assets/extra 里的其他油猴脚本 */
-              private void loadKeepAliveScripts() {
-                  if (!keepAliveScripts.isEmpty()) return;
+              private void loadSharedScripts() {
+                  if (!sharedScripts.isEmpty()) return;
                   int index = 0;
                   String main = readAsset("executor.js");
-                  if (!main.isEmpty()) keepAliveScripts.add(wrapScript(main, index++));
+                  if (!main.isEmpty()) sharedScripts.add(wrapScript(main, index++));
                   try {
                       String[] extras = getAssets().list("extra");
                       if (extras != null) {
                           Arrays.sort(extras);
                           for (String name : extras) {
                               String js = readAsset("extra/" + name);
-                              if (!js.isEmpty()) keepAliveScripts.add(wrapScript(js, index++));
+                              if (!js.isEmpty()) sharedScripts.add(wrapScript(js, index++));
                           }
                       }
                   } catch (Exception ignored) {
@@ -724,7 +750,7 @@ jobs:
               }
 
               /** 网页脚本通过 window.PgBridge.setStatus(kind, text) 上报状态——和 MainActivity 里的桥完全一样 */
-              public class KeepAliveBridge {
+              public class SharedBridge {
                   @JavascriptInterface
                   public void setStatus(String kind, String text) {
                       StatusHub.set(kind, text);
@@ -732,7 +758,7 @@ jobs:
               }
 
               @SuppressWarnings("deprecation")
-              private void configureKeepAliveWeb(final WebView w) {
+              private void configureSharedWeb(final WebView w) {
                   WebSettings s = w.getSettings();
                   s.setJavaScriptEnabled(true);
                   s.setDomStorageEnabled(true);
@@ -756,93 +782,138 @@ jobs:
                       w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
                   }
 
-                  w.addJavascriptInterface(new KeepAliveBridge(), "PgBridge");
+                  w.addJavascriptInterface(new SharedBridge(), "PgBridge");
 
-                  loadKeepAliveScripts();
-                  keepAliveDocStartInjected = false;
-                  if (!keepAliveScripts.isEmpty()) {
+                  loadSharedScripts();
+                  sharedDocStartInjected = false;
+                  if (!sharedScripts.isEmpty()) {
                       try {
                           if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                               Set<String> origins = new HashSet<String>();
                               origins.add(ORIGIN);
-                              for (String js : keepAliveScripts) {
+                              for (String js : sharedScripts) {
                                   WebViewCompat.addDocumentStartJavaScript(w, js, origins);
                               }
-                              keepAliveDocStartInjected = true;
+                              sharedDocStartInjected = true;
                           }
                       } catch (Throwable t) {
-                          keepAliveDocStartInjected = false;
+                          sharedDocStartInjected = false;
                       }
                   }
 
                   w.setWebViewClient(new WebViewClient() {
                       @Override
                       public void onPageStarted(WebView view, String url, Bitmap favicon) {
-                          injectKeepAliveFallback(view, url);
+                          injectSharedFallback(view, url);
                       }
 
                       @Override
                       public void onPageFinished(WebView view, String url) {
-                          injectKeepAliveFallback(view, url);
+                          injectSharedFallback(view, url);
                       }
                   });
                   w.setWebChromeClient(new WebChromeClient());
               }
 
-              private void injectKeepAliveFallback(WebView view, String url) {
-                  if (keepAliveDocStartInjected || keepAliveScripts.isEmpty() || url == null || !url.startsWith(ORIGIN)) {
+              private void injectSharedFallback(WebView view, String url) {
+                  if (sharedDocStartInjected || sharedScripts.isEmpty() || url == null || !url.startsWith(ORIGIN)) {
                       return;
                   }
-                  for (String js : keepAliveScripts) view.evaluateJavascript(js, null);
+                  for (String js : sharedScripts) view.evaluateJavascript(js, null);
               }
 
               /**
-               * 创建（如果还没创建）并挂载后台保活 WebView。窗口尺寸用真实屏幕大小，避免
-               * 页面按小尺寸视口渲染导致布局/虚拟滚动异常；靠 alpha=0 和不可点/不可聚焦
-               * 让它不挡住、不抢占任何东西，纯粹在后台跑。
+               * 创建（如果还没创建）并挂载常驻网页。窗口尺寸一开始就用真实屏幕大小，
+               * 之后无论"背景安静跑"还是"可以操作"都不再改尺寸、不换父容器——
+               * 只切 alpha 和是否可点/可聚焦这两样，避免之前搬家导致的卡顿。
                */
               @SuppressWarnings("deprecation")
-              private void ensureKeepAliveWebView() {
-                  if (keepAliveWeb != null || wm == null) return;
+              private void ensureSharedWebView() {
+                  if (sharedWeb != null || wm == null) return;
                   if (!Settings.canDrawOverlays(this)) return;
                   try {
                       DisplayMetrics dm = getResources().getDisplayMetrics();
                       int type = Build.VERSION.SDK_INT >= 26
                               ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                               : WindowManager.LayoutParams.TYPE_PHONE;
-                      keepAliveLp = new WindowManager.LayoutParams(
+                      sharedLp = new WindowManager.LayoutParams(
                               dm.widthPixels, dm.heightPixels, type,
                               WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                                       | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                                       | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                               PixelFormat.TRANSLUCENT);
-                      keepAliveLp.gravity = Gravity.TOP | Gravity.START;
-                      keepAliveLp.x = 0;
-                      keepAliveLp.y = 0;
+                      sharedLp.gravity = Gravity.TOP | Gravity.START;
+                      sharedLp.x = 0;
+                      sharedLp.y = 0;
 
                       WebView w = new WebView(this);
                       w.setAlpha(0f);
-                      configureKeepAliveWeb(w);
-                      wm.addView(w, keepAliveLp);
-                      keepAliveWeb = w;
+                      configureSharedWeb(w);
+                      // 可交互时这个窗口是可聚焦的，物理返回键会先送到它这里而不是
+                      // MainActivity，所以得自己接住，效果和经典模式下 onBackPressed
+                      // 里的 moveTaskToBack 一致。
+                      w.setOnKeyListener(new View.OnKeyListener() {
+                          @Override
+                          public boolean onKey(View v, int keyCode, KeyEvent event) {
+                              if (keyCode == KeyEvent.KEYCODE_BACK
+                                      && event.getAction() == KeyEvent.ACTION_UP
+                                      && sharedInteractive) {
+                                  MainActivity.requestMinimize();
+                                  return true;
+                              }
+                              return false;
+                          }
+                      });
+                      wm.addView(w, sharedLp);
+                      sharedWeb = w;
                       w.loadUrl(START_URL);
+                      if (pendingInteractive) {
+                          pendingInteractive = false;
+                          setSharedInteractive(true);
+                      }
                   } catch (Exception ex) {
-                      keepAliveWeb = null;
+                      sharedWeb = null;
                   }
               }
 
-              /** 关闭设置里把开关关掉，或者服务销毁时，把这个保活 WebView 彻底拆掉，省电省内存 */
-              private void teardownKeepAliveWebView() {
-                  if (keepAliveWeb == null) return;
+              /**
+               * 在"背景安静跑"（不可点、不可聚焦、透明）和"可以操作"（正常显示、可点
+               * 可聚焦，支持长按选字/粘贴）之间切换；只改 LayoutParams 的 flags 和
+               * alpha，不挪位置不改尺寸，靠 updateViewLayout 应用。
+               */
+              private void setSharedInteractive(boolean interactive) {
+                  if (sharedWeb == null || sharedLp == null) {
+                      pendingInteractive = interactive;
+                      return;
+                  }
+                  sharedInteractive = interactive;
+                  sharedWeb.setAlpha(interactive ? 1f : 0f);
+                  int flags = WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+                  if (!interactive) {
+                      flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                              | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                  }
+                  sharedLp.flags = flags;
                   try {
-                      wm.removeView(keepAliveWeb);
+                      wm.updateViewLayout(sharedWeb, sharedLp);
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              /** 关闭设置里把开关关掉，或者服务销毁时，把常驻网页彻底拆掉，省电省内存 */
+              private void teardownSharedWebView() {
+                  if (sharedWeb == null) return;
+                  try {
+                      wm.removeView(sharedWeb);
                   } catch (Exception ignored) {
                   }
                   try {
-                      keepAliveWeb.destroy();
+                      sharedWeb.destroy();
                   } catch (Exception ignored) {
                   }
-                  keepAliveWeb = null;
+                  sharedWeb = null;
+                  sharedLp = null;
+                  sharedInteractive = false;
               }
 
               // ---------- 悬浮状态点 ----------
@@ -940,8 +1011,8 @@ jobs:
                       openApp();
                       return;
                   }
-                  if (isKeepAliveEnabled() && keepAliveWeb != null) {
-                      // 保活 WebView 一直在跑，不需要闪回就是最新状态。
+                  if (isSingleWebMode() && sharedWeb != null) {
+                      // 常驻网页一直在跑，不需要闪回就是最新状态。
                       fetchSnapshot();
                   } else if (isFlashEnabled() && !MainActivity.isForeground()) {
                       flashThenFetch();
@@ -1006,9 +1077,9 @@ jobs:
                   }, FLASH_POLL_MS);
               }
 
-              /** 优先用保活 WebView（一直在跑、理论上不被节流），没有就退回 MainActivity 当前的 WebView */
+              /** 常驻单网页模式下优先用这一个共享 WebView，否则退回经典模式下 MainActivity 当前的 WebView */
               private WebView snapshotSource() {
-                  if (keepAliveWeb != null) return keepAliveWeb;
+                  if (sharedWeb != null) return sharedWeb;
                   return MainActivity.webRef;
               }
 
@@ -1128,25 +1199,20 @@ jobs:
                   });
                   panel.addView(flashBox);
 
-                  CheckBox keepAliveBox = new CheckBox(this);
-                  keepAliveBox.setText("后台常驻保活网页（持续更新状态，不用闪回，更费电）");
-                  keepAliveBox.setChecked(sp.getBoolean(PREF_KEEPALIVE, false));
-                  keepAliveBox.setPadding(0, (int) (14 * d), 0, 0);
-                  keepAliveBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                  CheckBox singleWebBox = new CheckBox(this);
+                  singleWebBox.setText("常驻单网页模式（实验，需要重启 App 生效）");
+                  singleWebBox.setChecked(sp.getBoolean(PREF_SINGLE_WEB, false));
+                  singleWebBox.setPadding(0, (int) (14 * d), 0, 0);
+                  singleWebBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
                       @Override
                       public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                          sp.edit().putBoolean(PREF_KEEPALIVE, isChecked).apply();
-                          if (isChecked) {
-                              ensureKeepAliveWebView();
-                          } else {
-                              teardownKeepAliveWebView();
-                          }
+                          sp.edit().putBoolean(PREF_SINGLE_WEB, isChecked).apply();
                       }
                   });
-                  panel.addView(keepAliveBox);
+                  panel.addView(singleWebBox);
 
                   TextView hint = new TextView(this);
-                  hint.setText("关掉「闪回」也能点一下看卡片，只是数据可能是后台限流前的旧值；关掉「状态卡片」则点一下直接回到 App。\n\n保活网页是实验性功能：常驻一个看不见、点不到的网页副本，靠透明度而不是显示/隐藏来避免被系统限流，省去闪回这一步；会一直耗电耗流量，不确定的话先别开。");
+                  hint.setText("关掉「闪回」也能点一下看卡片，只是数据可能是后台限流前的旧值；关掉「状态卡片」则点一下直接回到 App。\n\n常驻单网页模式是实验性功能：你平时用的那一个网页会常驻在悬浮窗里，退到后台时自动切成透明、不可点，回到 App 时自动切回正常；不需要闪回也能一直更新状态。这个设置只决定下次重启 App（完全退出再打开）之后走哪条路，现在改了要重启才生效；如果出现粘贴不了或者明显卡顿，关掉这个开关再重启一次就能退回现在能用的版本。");
                   hint.setTextSize(12);
                   hint.setTextColor(0xFF6B6B76);
                   hint.setPadding(0, (int) (10 * d), 0, (int) (4 * d));
@@ -1220,7 +1286,7 @@ jobs:
 
               private void shutdown() {
                   removeBall();
-                  teardownKeepAliveWebView();
+                  teardownSharedWebView();
                   stopForeground(true);
                   stopSelf();
                   android.os.Process.killProcess(android.os.Process.myPid());
@@ -1229,7 +1295,8 @@ jobs:
               @Override
               public void onDestroy() {
                   removeBall();
-                  teardownKeepAliveWebView();
+                  teardownSharedWebView();
+                  if (activeService == this) activeService = null;
                   if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
                   super.onDestroy();
               }
@@ -1246,6 +1313,7 @@ jobs:
           import android.os.Build;
           import android.os.Bundle;
           import android.provider.Settings;
+          import android.view.View;
           import android.webkit.CookieManager;
           import android.webkit.JavascriptInterface;
           import android.webkit.WebChromeClient;
@@ -1291,6 +1359,12 @@ jobs:
               private final List<String> scripts = new ArrayList<String>();
               private boolean docStartInjected;
               private boolean askedOverlay;
+              /**
+               * 开启后网页不再由这个 Activity 自己持有，而是常驻在 OverlayService 的悬浮窗
+               * 里；这个 Activity 只剩一个透明壳子占着任务栈/返回键，真正显示的内容是服务
+               * 切到"可交互"状态后浮在壳子上面的那个窗口。需要重启 App 才会生效。
+               */
+              private boolean singleWebMode;
 
               /** 网页脚本通过 window.PgBridge.setStatus(kind, text) 上报状态 */
               public static class Bridge {
@@ -1303,16 +1377,23 @@ jobs:
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
-                  loadScripts();
-                  web = new WebView(this);
-                  setContentView(web);
-                  configure(web);
-                  webRef = web;
+                  singleWebMode = getSharedPreferences("ovo", MODE_PRIVATE).getBoolean("singleWebviewMode", false);
                   if (Build.VERSION.SDK_INT >= 33
                           && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                       requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
                   }
-                  web.loadUrl(START_URL);
+                  if (singleWebMode) {
+                      View shell = new View(this);
+                      shell.setBackgroundColor(0x00000000);
+                      setContentView(shell);
+                  } else {
+                      loadScripts();
+                      web = new WebView(this);
+                      setContentView(web);
+                      configure(web);
+                      webRef = web;
+                      web.loadUrl(START_URL);
+                  }
               }
 
               private String readAsset(String path) {
@@ -1430,14 +1511,21 @@ jobs:
                       else startService(i);
                   } catch (Exception ignored) {
                   }
-                  // 回到应用 = 已查看，灰掉“成功/失败”状态
-                  web.evaluateJavascript("window.__pgAck&&window.__pgAck()", null);
+                  if (singleWebMode) {
+                      OverlayService.notifyMainForeground();
+                  } else {
+                      // 回到应用 = 已查看，灰掉“成功/失败”状态
+                      web.evaluateJavascript("window.__pgAck&&window.__pgAck()", null);
+                  }
               }
 
               @Override
               protected void onPause() {
                   super.onPause();
                   if (activeInstance == this) activeInstance = null;
+                  if (singleWebMode) {
+                      OverlayService.notifyMainBackground();
+                  }
               }
 
               @Override
