@@ -772,7 +772,7 @@ jobs:
               }
 
               private boolean isCardEnabled() {
-                  return prefs().getBoolean(PREF_CARD, true);
+                  return true;
               }
 
               private boolean isFlashEnabled() {
