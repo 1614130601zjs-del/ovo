@@ -377,13 +377,13 @@ jobs:
                   LinearLayout card = new LinearLayout(ctx);
                   card.setOrientation(LinearLayout.VERTICAL);
                   int pad = (int) (16 * d);
-                  card.setPadding(pad, pad, pad, (int) (8 * d));
+                  card.setPadding(pad, (int) (9 * d), pad, (int) (5 * d));
 
                   GradientDrawable bg = new GradientDrawable(
                           GradientDrawable.Orientation.TOP_BOTTOM,
                           night ? new int[] { 0xE6262D38, 0xE61A202A }
                                 : new int[] { 0xEAFBFDFF, 0xE4EAF1F7 });
-                  bg.setCornerRadius(22 * d);
+                  bg.setCornerRadius(0);
                   bg.setStroke(Math.max(1, (int) d),
                           night ? 0x667F91A8 : 0x99FFFFFF);
                   card.setBackground(bg);
@@ -414,7 +414,7 @@ jobs:
                   close.setPadding((int) (13 * d), (int) (9 * d), (int) (13 * d), (int) (9 * d));
                   GradientDrawable closeBg = new GradientDrawable();
                   closeBg.setColor(night ? 0x334B5665 : 0x33A8B5C5);
-                  closeBg.setCornerRadius(14 * d);
+                  closeBg.setCornerRadius(0);
                   close.setBackground(closeBg);
                   close.setOnClickListener(new View.OnClickListener() {
                       @Override
@@ -425,7 +425,7 @@ jobs:
                   open.setPadding((int) (13 * d), (int) (9 * d), (int) (13 * d), (int) (9 * d));
                   GradientDrawable openBg = new GradientDrawable();
                   openBg.setColor(night ? 0x443B82F6 : 0x332D78E8);
-                  openBg.setCornerRadius(14 * d);
+                  openBg.setCornerRadius(0);
                   open.setBackground(openBg);
                   open.setOnClickListener(new View.OnClickListener() {
                       @Override
@@ -439,7 +439,7 @@ jobs:
                   buttons.addView(open, openLp);
                   LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                           ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                  blp.topMargin = (int) (8 * d);
+                  blp.topMargin = (int) (4 * d);
                   card.addView(buttons, blp);
                   return card;
               }
@@ -468,12 +468,23 @@ jobs:
                       stateText = "未连接";
                   }
                   TextView stateView = text(ctx, stateText, 14, stateColor, true);
-                  card.addView(stateView, lp(0, 0, 0, (int) (10 * d)));
+                  card.addView(stateView, lp(0, 0, 0, (int) (4 * d)));
 
                   if (last == null) {
                       card.addView(text(ctx, "还没有请求记录", 14, MUTED, false));
                       return;
                   }
+
+                  // 请求详情统一收进一个扁平、直角的消息气泡。
+                  LinearLayout bubble = new LinearLayout(ctx);
+                  bubble.setOrientation(LinearLayout.VERTICAL);
+                  int bubblePad = (int) (8 * d);
+                  bubble.setPadding(bubblePad, bubblePad, bubblePad, bubblePad);
+                  GradientDrawable bubbleBg = new GradientDrawable();
+                  bubbleBg.setColor(night ? 0x44343E4B : 0x44FFFFFF);
+                  bubbleBg.setCornerRadius(0);
+                  bubbleBg.setStroke(Math.max(1, (int) d), night ? 0x557F91A8 : 0x668A9AAF);
+                  bubble.setBackground(bubbleBg);
 
                   boolean ok = "success".equals(last.optString("result"));
                   String model = last.optString("model", "");
@@ -486,7 +497,7 @@ jobs:
                   modelView.setEllipsize(TextUtils.TruncateAt.END);
                   row1.addView(modelView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                   row1.addView(pill(ctx, ok ? "成功" : "失败", ok ? GREEN : RED, ok ? GREEN_BG : RED_BG, d));
-                  card.addView(row1);
+                  bubble.addView(row1);
 
                   // 第二行：时间 + 耗时 + 流式/非流
                   LinearLayout row2 = row(ctx);
@@ -504,7 +515,7 @@ jobs:
                   View rowSpacer = new View(ctx);
                   row2.addView(rowSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
                   row2.addView(pill(ctx, last.optBoolean("stream") ? "流式" : "非流", FG, GRAY_BG, d));
-                  card.addView(row2, lp(0, (int) (6 * d), 0, 0));
+                  bubble.addView(row2, lp(0, (int) (2 * d), 0, 0));
 
                   // 第三行：token
                   LinearLayout row3 = row(ctx);
@@ -519,7 +530,7 @@ jobs:
                   TextView tokens = text(ctx, "", 16, FG, false);
                   tokens.setText(sb);
                   row3.addView(tokens, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                  card.addView(row3, lp(0, (int) (10 * d), 0, 0));
+                  bubble.addView(row3, lp(0, (int) (2 * d), 0, 0));
 
                   if (!ok) {
                       String msg = last.optString("message", "");
@@ -527,9 +538,11 @@ jobs:
                           TextView err = text(ctx, msg, 13, RED, false);
                           err.setMaxLines(4);
                           err.setEllipsize(TextUtils.TruncateAt.END);
-                          card.addView(err, lp(0, (int) (8 * d), 0, 0));
+                          bubble.addView(err, lp(0, (int) (2 * d), 0, 0));
                       }
                   }
+
+                  card.addView(bubble);
               }
 
               private static String formatSeconds(double s) {
@@ -572,7 +585,7 @@ jobs:
                   tv.setPadding((int) (12 * d), (int) (5 * d), (int) (12 * d), (int) (5 * d));
                   GradientDrawable bg = new GradientDrawable();
                   bg.setColor(bgColor);
-                  bg.setCornerRadius(10 * d);
+                  bg.setCornerRadius(0);
                   tv.setBackground(bg);
                   return tv;
               }
@@ -1006,6 +1019,8 @@ jobs:
                           : WindowManager.LayoutParams.TYPE_PHONE;
                   lp = new WindowManager.LayoutParams(size, size, type,
                           WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                  | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                                  | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
                                   | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                           PixelFormat.TRANSLUCENT);
                   lp.gravity = Gravity.TOP | Gravity.START;
@@ -1233,6 +1248,16 @@ jobs:
                   }
 
                   final View card = popupRoot;
+                  card.setOnTouchListener(new View.OnTouchListener() {
+                      @Override
+                      public boolean onTouch(View v, MotionEvent event) {
+                          if (event.getAction() == MotionEvent.ACTION_OUTSIDE) {
+                              hidePopup();
+                              return true;
+                          }
+                          return false;
+                      }
+                  });
                   card.setAlpha(0f);
                   card.setTranslationX((int) (18 * d));
                   card.post(new Runnable() {
@@ -1394,32 +1419,31 @@ jobs:
                       popupClosing = true;
                       final View card = popupRoot;
                       final int fromX = lp.x;
-                      android.animation.ValueAnimator move = android.animation.ValueAnimator.ofInt(fromX, cardOriginX);
+                      final android.animation.ValueAnimator move = android.animation.ValueAnimator.ofInt(fromX, cardOriginX);
                       move.setDuration(220);
                       move.setInterpolator(new android.view.animation.DecelerateInterpolator());
                       move.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
                           @Override
                           public void onAnimationUpdate(android.animation.ValueAnimator animator) {
-                              if (ball == null || lp == null) return;
+                              if (ball == null || lp == null || popupRoot != card) return;
                               lp.x = (Integer) animator.getAnimatedValue();
                               try { wm.updateViewLayout(ball, lp); } catch (Exception ignored) {}
-                              float progress = animator.getAnimatedFraction();
-                              card.setAlpha(1f - progress);
-                              card.setTranslationX((int) (progress * 14 * getResources().getDisplayMetrics().density));
                           }
                       });
                       move.addListener(new android.animation.AnimatorListenerAdapter() {
                           @Override
                           public void onAnimationEnd(android.animation.Animator animation) {
-                              removePopupImmediately();
+                              if (popupRoot == card) removePopupImmediately();
                           }
                       });
+                      // 卡片淡出与悬浮球归位并行，结束时再移除窗口，避免最后一帧闪跳。
+                      card.animate().alpha(0f).translationX((int) (10 * getResources().getDisplayMetrics().density))
+                              .setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
                       move.start();
                       return;
                   }
                   removePopupImmediately();
               }
-
               private void removePopupImmediately() {
                   if (popupRoot != null) {
                       try { wm.removeView(popupRoot); } catch (Exception ignored) {}
