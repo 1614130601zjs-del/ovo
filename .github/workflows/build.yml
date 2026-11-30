@@ -1629,7 +1629,7 @@ jobs:
                * 让它别抢在系统转场前面；具体等多久是拍的，不一定每台机器都合适，
                * 效果不理想（太晚/太早）可以再调。
                */
-              private static final long ENTER_SYNC_DELAY_MS = 120;
+              private static final long ENTER_SYNC_DELAY_MS = 200;
               private final Runnable enterSingleWebMode = new Runnable() {
                   @Override
                   public void run() {
