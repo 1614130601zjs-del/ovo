@@ -517,31 +517,6 @@ jobs:
                   row2.addView(pill(ctx, last.optBoolean("stream") ? "流式" : "非流", FG, GRAY_BG, d));
                   bubble.addView(row2, lp(0, (int) (2 * d), 0, 0));
 
-                  // 第三行：token
-                  LinearLayout row3 = row(ctx);
-                  long in = last.optLong("inputTokens", -1);
-                  long out = last.optLong("outputTokens", -1);
-                  SpannableStringBuilder sb = new SpannableStringBuilder();
-                  if (in >= 0) append(sb, "↑ " + String.format(Locale.US, "%,d", in), BLUE);
-                  if (out >= 0) {
-                      if (sb.length() > 0) sb.append("   ");
-                      append(sb, "↓ " + String.format(Locale.US, "%,d", out), GREEN);
-                  }
-                  TextView tokens = text(ctx, "", 16, FG, false);
-                  tokens.setText(sb);
-                  row3.addView(tokens, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                  bubble.addView(row3, lp(0, (int) (2 * d), 0, 0));
-
-                  if (!ok) {
-                      String msg = last.optString("message", "");
-                      if (!msg.isEmpty()) {
-                          TextView err = text(ctx, msg, 13, RED, false);
-                          err.setMaxLines(4);
-                          err.setEllipsize(TextUtils.TruncateAt.END);
-                          bubble.addView(err, lp(0, (int) (2 * d), 0, 0));
-                      }
-                  }
-
                   card.addView(bubble);
               }
 
