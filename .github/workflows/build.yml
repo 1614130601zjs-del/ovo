@@ -783,6 +783,31 @@ jobs:
                   return prefs().getBoolean(PREF_SINGLE_WEB, false);
               }
 
+              /** Activity 每次重新创建时调用；服务若仍存活，也同步把悬浮球拉回默认位置。 */
+              public static void resetBallPositionOnAppLaunch() {
+                  OverlayService service = activeService;
+                  if (service != null) service.resetBallPosition();
+              }
+
+              private void resetBallPosition() {
+                  if (ball == null) {
+                      addBall();
+                      return;
+                  }
+                  if (lp == null) return;
+                  DisplayMetrics dm = getResources().getDisplayMetrics();
+                  int size = lp.width > 0 ? lp.width : (int) (26 * dm.density);
+                  lp.x = clamp(dm.widthPixels - size - (int) (6 * dm.density), 0,
+                          Math.max(0, dm.widthPixels - size));
+                  lp.y = clamp((int) (dm.heightPixels * 0.35f), 0,
+                          Math.max(0, dm.heightPixels - size));
+                  prefs().edit().putInt("x", lp.x).putInt("y", lp.y).apply();
+                  try {
+                      wm.updateViewLayout(ball, lp);
+                  } catch (Exception ignored) {
+                  }
+              }
+
               // ---------- 常驻单网页模式 ----------
 
               private String readAsset(String path) {
@@ -1581,6 +1606,7 @@ jobs:
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+                  OverlayService.resetBallPositionOnAppLaunch();
                   syncSystemBars();
                   singleWebMode = getSharedPreferences("ovo", MODE_PRIVATE).getBoolean("singleWebviewMode", false);
                   if (Build.VERSION.SDK_INT >= 33
