@@ -394,7 +394,7 @@ jobs:
                   if (message != null || snap == null) {
                       card.addView(text(ctx, message == null ? "没有拿到状态" : message, 15, FG, false));
                   } else {
-                      fill(ctx, card, snap, d);
+                      fill(ctx, card, snap, d, night);
                   }
 
                   if (message == null && snap != null && snap.has("age")) {
@@ -444,7 +444,7 @@ jobs:
                   return card;
               }
 
-              private static void fill(Context ctx, LinearLayout card, JSONObject snap, float d) {
+              private static void fill(Context ctx, LinearLayout card, JSONObject snap, float d, boolean night) {
                   String kind = snap.optString("kind", "offline");
                   JSONObject running = snap.optJSONObject("running");
                   JSONObject last = snap.optJSONObject("last");
