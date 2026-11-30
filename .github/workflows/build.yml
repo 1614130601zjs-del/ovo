@@ -512,6 +512,22 @@ jobs:
                       durationLp.leftMargin = (int) (8 * d);
                       row2.addView(duration, durationLp);
                   }
+                  long in = last.optLong("inputTokens", -1);
+                  long out = last.optLong("outputTokens", -1);
+                  SpannableStringBuilder tokenText = new SpannableStringBuilder();
+                  if (in >= 0) append(tokenText, "↑ " + String.format(Locale.US, "%,d", in), BLUE);
+                  if (out >= 0) {
+                      if (tokenText.length() > 0) tokenText.append("   ");
+                      append(tokenText, "↓ " + String.format(Locale.US, "%,d", out), GREEN);
+                  }
+                  if (tokenText.length() > 0) {
+                      TextView tokens = text(ctx, "", 12, FG, false);
+                      tokens.setText(tokenText);
+                      LinearLayout.LayoutParams tokenLp = new LinearLayout.LayoutParams(
+                              ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                      tokenLp.leftMargin = (int) (8 * d);
+                      row2.addView(tokens, tokenLp);
+                  }
                   View rowSpacer = new View(ctx);
                   row2.addView(rowSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
                   row2.addView(pill(ctx, last.optBoolean("stream") ? "流式" : "非流", FG, GRAY_BG, d));
