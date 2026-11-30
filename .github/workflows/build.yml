@@ -348,43 +348,48 @@ jobs:
           public final class StatusCard {
               private StatusCard() {}
 
-              private static final int FG = 0xFF18181B;
-              private static final int MUTED = 0xFF6B6B76;
-              private static final int GREEN = 0xFF15803D;
-              private static final int GREEN_BG = 0xFFE8F3EC;
-              private static final int RED = 0xFFDC2626;
-              private static final int RED_BG = 0xFFFCE8E8;
-              private static final int BLUE = 0xFF2563EB;
-              private static final int GRAY_BG = 0xFFEFEFF1;
+              private static int FG = 0xFF18181B;
+              private static int MUTED = 0xFF6B6B76;
+              private static int GREEN = 0xFF15803D;
+              private static int GREEN_BG = 0xFFE8F3EC;
+              private static int RED = 0xFFDC2626;
+              private static int RED_BG = 0xFFFCE8E8;
+              private static int BLUE = 0xFF2563EB;
+              private static int GRAY_BG = 0xFFEFEFF1;
 
-              public static View build(final Context ctx, JSONObject snap, String message, int topMarginPx,
+              public static View build(final Context ctx, JSONObject snap, String message,
                                        final Runnable onOpenApp, final Runnable onClose) {
                   final float d = ctx.getResources().getDisplayMetrics().density;
+                  boolean night = (ctx.getResources().getConfiguration().uiMode
+                          & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                          == android.content.res.Configuration.UI_MODE_NIGHT_YES;
 
-                  FrameLayout root = new FrameLayout(ctx);
-                  root.setBackgroundColor(0x66000000);
-                  root.setOnClickListener(new View.OnClickListener() {
-                      @Override
-                      public void onClick(View v) {
-                          onClose.run();
-                      }
-                  });
+                  // 跟随系统日夜模式切换磨砂气泡与文字配色。
+                  FG = night ? 0xFFF3F4F6 : 0xFF20242B;
+                  MUTED = night ? 0xFFB0B8C4 : 0xFF687383;
+                  GREEN = night ? 0xFF65D99A : 0xFF15803D;
+                  GREEN_BG = night ? 0x4437B978 : 0x3322A06B;
+                  RED = night ? 0xFFFF8585 : 0xFFDC2626;
+                  RED_BG = night ? 0x44EF4444 : 0x33DC2626;
+                  BLUE = night ? 0xFF8CB8FF : 0xFF2563EB;
+                  GRAY_BG = night ? 0x333C4654 : 0x332F4055;
 
                   LinearLayout card = new LinearLayout(ctx);
                   card.setOrientation(LinearLayout.VERTICAL);
                   int pad = (int) (16 * d);
                   card.setPadding(pad, pad, pad, (int) (8 * d));
-                  GradientDrawable bg = new GradientDrawable();
-                  bg.setColor(0xFFFFFFFF);
-                  bg.setCornerRadius(16 * d);
-                  card.setBackground(bg);
-                  card.setClickable(true);
 
-                  int width = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - (int) (32 * d), (int) (380 * d));
-                  FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(width,
-                          ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-                  clp.topMargin = topMarginPx;
-                  root.addView(card, clp);
+                  GradientDrawable bg = new GradientDrawable(
+                          GradientDrawable.Orientation.TOP_BOTTOM,
+                          night ? new int[] { 0xE6262D38, 0xE61A202A }
+                                : new int[] { 0xEAFBFDFF, 0xE4EAF1F7 });
+                  bg.setCornerRadius(22 * d);
+                  bg.setStroke(Math.max(1, (int) d),
+                          night ? 0x667F91A8 : 0x99FFFFFF);
+                  card.setBackground(bg);
+                  card.setElevation(12 * d);
+                  card.setClipToOutline(true);
+                  card.setClickable(true);
 
                   if (message != null || snap == null) {
                       card.addView(text(ctx, message == null ? "没有拿到状态" : message, 15, FG, false));
@@ -400,33 +405,43 @@ jobs:
                               lp(0, (int) (8 * d), 0, 0));
                   }
 
-                  // 按钮行
+                  // 按钮行：原有文案与动作保持不变，仅调整为独立的轻量气泡。
                   LinearLayout buttons = new LinearLayout(ctx);
                   buttons.setOrientation(LinearLayout.HORIZONTAL);
-                  buttons.setGravity(Gravity.END);
+                  buttons.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+
                   TextView close = text(ctx, "关闭", 14, MUTED, false);
-                  close.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (10 * d));
+                  close.setPadding((int) (13 * d), (int) (9 * d), (int) (13 * d), (int) (9 * d));
+                  GradientDrawable closeBg = new GradientDrawable();
+                  closeBg.setColor(night ? 0x334B5665 : 0x33A8B5C5);
+                  closeBg.setCornerRadius(14 * d);
+                  close.setBackground(closeBg);
                   close.setOnClickListener(new View.OnClickListener() {
                       @Override
-                      public void onClick(View v) {
-                          onClose.run();
-                      }
+                      public void onClick(View v) { onClose.run(); }
                   });
+
                   TextView open = text(ctx, "回到 App", 14, BLUE, true);
-                  open.setPadding((int) (12 * d), (int) (10 * d), (int) (6 * d), (int) (10 * d));
+                  open.setPadding((int) (13 * d), (int) (9 * d), (int) (13 * d), (int) (9 * d));
+                  GradientDrawable openBg = new GradientDrawable();
+                  openBg.setColor(night ? 0x443B82F6 : 0x332D78E8);
+                  openBg.setCornerRadius(14 * d);
+                  open.setBackground(openBg);
                   open.setOnClickListener(new View.OnClickListener() {
                       @Override
-                      public void onClick(View v) {
-                          onOpenApp.run();
-                      }
+                      public void onClick(View v) { onOpenApp.run(); }
                   });
+
                   buttons.addView(close);
-                  buttons.addView(open);
+                  LinearLayout.LayoutParams openLp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  openLp.leftMargin = (int) (8 * d);
+                  buttons.addView(open, openLp);
                   LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                           ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                  blp.topMargin = (int) (4 * d);
+                  blp.topMargin = (int) (8 * d);
                   card.addView(buttons, blp);
-                  return root;
+                  return card;
               }
 
               private static void fill(Context ctx, LinearLayout card, JSONObject snap, float d) {
@@ -565,6 +580,8 @@ jobs:
           import android.app.PendingIntent;
           import android.app.Service;
           import android.content.Intent;
+          import android.animation.Animator;
+          import android.animation.AnimatorListenerAdapter;
           import android.content.SharedPreferences;
           import android.graphics.Bitmap;
           import android.graphics.PixelFormat;
@@ -636,6 +653,12 @@ jobs:
               private WindowManager.LayoutParams lp;
               private PowerManager.WakeLock wakeLock;
               private View popupRoot;
+              private WindowManager.LayoutParams cardWindowLp;
+              private int cardOriginX;
+              private int cardTargetX;
+              private int cardWindowWidth;
+              private boolean cardPopup;
+              private boolean popupClosing;
               private final Handler handler = new Handler(Looper.getMainLooper());
 
               /** 给 MainActivity 在"常驻单网页模式"下转发前台/后台事件用 */
@@ -1154,33 +1177,82 @@ jobs:
 
               @SuppressWarnings("deprecation")
               private void showCard(JSONObject snap, String message) {
-                  if (popupRoot != null || wm == null) return;
-                  DisplayMetrics dm = getResources().getDisplayMetrics();
-                  float d = dm.density;
-                  int top = (lp != null ? lp.y : 0) + (int) (34 * d);
-                  int maxTop = dm.heightPixels - (int) (300 * d);
-                  if (top > maxTop) top = Math.max((int) (24 * d), maxTop);
+                  if (popupRoot != null || wm == null || ball == null || lp == null) return;
+                  final DisplayMetrics dm = getResources().getDisplayMetrics();
+                  final float d = dm.density;
+                  final int ballSize = lp.width;
+                  cardOriginX = lp.x;
+                  cardWindowWidth = Math.min((int) (320 * d), dm.widthPixels - ballSize - (int) (12 * d));
+                  cardWindowWidth = Math.max((int) (220 * d), cardWindowWidth);
+                  cardTargetX = Math.max(0, cardOriginX - cardWindowWidth);
 
-                  popupRoot = StatusCard.build(this, snap, message, top,
+                  popupRoot = StatusCard.build(this, snap, message,
                           new Runnable() {
                               @Override
-                              public void run() {
-                                  openApp();
-                              }
+                              public void run() { openApp(); }
                           },
                           new Runnable() {
                               @Override
-                              public void run() {
-                                  hidePopup();
-                              }
+                              public void run() { hidePopup(); }
                           });
-                  addPopupWindow(popupRoot);
-                  // 30 秒后自动收起，避免忘记关
-                  popupRoot.postDelayed(new Runnable() {
+
+                  int type = Build.VERSION.SDK_INT >= 26
+                          ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                          : WindowManager.LayoutParams.TYPE_PHONE;
+                  cardWindowLp = new WindowManager.LayoutParams(
+                          cardWindowWidth, WindowManager.LayoutParams.WRAP_CONTENT, type,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                          PixelFormat.TRANSLUCENT);
+                  cardWindowLp.gravity = Gravity.TOP | Gravity.START;
+                  cardWindowLp.x = cardTargetX + ballSize;
+                  cardWindowLp.y = Math.max(0, lp.y - (int) (24 * d));
+                  cardPopup = true;
+                  popupClosing = false;
+
+                  try {
+                      wm.addView(popupRoot, cardWindowLp);
+                  } catch (Exception ex) {
+                      popupRoot = null;
+                      cardWindowLp = null;
+                      cardPopup = false;
+                      return;
+                  }
+
+                  final View card = popupRoot;
+                  card.setAlpha(0f);
+                  card.setTranslationX((int) (18 * d));
+                  card.post(new Runnable() {
                       @Override
                       public void run() {
-                          hidePopup();
+                          if (popupRoot != card || cardWindowLp == null) return;
+                          int h = card.getHeight();
+                          int y = lp.y + ballSize / 2 - h / 2;
+                          int maxY = Math.max(0, dm.heightPixels - h);
+                          cardWindowLp.y = Math.max(0, Math.min(y, maxY));
+                          try { wm.updateViewLayout(card, cardWindowLp); } catch (Exception ignored) {}
+                          card.animate().alpha(1f).translationX(0f).setDuration(220).start();
                       }
+                  });
+
+                  // 球向左滑动，卡片从球的右侧出现；原球的状态和拖动逻辑仍由同一个 BallView 承担。
+                  android.animation.ValueAnimator move = android.animation.ValueAnimator.ofInt(cardOriginX, cardTargetX);
+                  move.setDuration(260);
+                  move.setInterpolator(new android.view.animation.DecelerateInterpolator());
+                  move.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                      @Override
+                      public void onAnimationUpdate(android.animation.ValueAnimator animator) {
+                          if (ball == null || lp == null || popupRoot != card) return;
+                          lp.x = (Integer) animator.getAnimatedValue();
+                          try { wm.updateViewLayout(ball, lp); } catch (Exception ignored) {}
+                      }
+                  });
+                  move.start();
+
+                  // 30 秒后自动收起，避免忘记关
+                  card.postDelayed(new Runnable() {
+                      @Override
+                      public void run() { hidePopup(); }
                   }, 30000);
               }
 
@@ -1304,17 +1376,53 @@ jobs:
               }
 
               private void hidePopup() {
+                  if (popupRoot == null || popupClosing) return;
+                  if (cardPopup && ball != null && lp != null) {
+                      popupClosing = true;
+                      final View card = popupRoot;
+                      final int fromX = lp.x;
+                      android.animation.ValueAnimator move = android.animation.ValueAnimator.ofInt(fromX, cardOriginX);
+                      move.setDuration(220);
+                      move.setInterpolator(new android.view.animation.DecelerateInterpolator());
+                      move.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                          @Override
+                          public void onAnimationUpdate(android.animation.ValueAnimator animator) {
+                              if (ball == null || lp == null) return;
+                              lp.x = (Integer) animator.getAnimatedValue();
+                              try { wm.updateViewLayout(ball, lp); } catch (Exception ignored) {}
+                              float progress = animator.getAnimatedFraction();
+                              card.setAlpha(1f - progress);
+                              card.setTranslationX((int) (progress * 14 * getResources().getDisplayMetrics().density));
+                          }
+                      });
+                      move.addListener(new android.animation.AnimatorListenerAdapter() {
+                          @Override
+                          public void onAnimationEnd(android.animation.Animator animation) {
+                              removePopupImmediately();
+                          }
+                      });
+                      move.start();
+                      return;
+                  }
+                  removePopupImmediately();
+              }
+
+              private void removePopupImmediately() {
                   if (popupRoot != null) {
-                      try {
-                          wm.removeView(popupRoot);
-                      } catch (Exception ignored) {
-                      }
+                      try { wm.removeView(popupRoot); } catch (Exception ignored) {}
                       popupRoot = null;
                   }
+                  if (cardPopup && lp != null && ball != null) {
+                      lp.x = cardOriginX;
+                      try { wm.updateViewLayout(ball, lp); } catch (Exception ignored) {}
+                  }
+                  cardWindowLp = null;
+                  cardPopup = false;
+                  popupClosing = false;
               }
 
               private void removeBall() {
-                  hidePopup();
+                  removePopupImmediately();
                   StatusHub.setListener(null);
                   if (ball != null) {
                       try {
