@@ -715,6 +715,33 @@ jobs:
               }
 
               /** MainActivity 在"常驻单网页模式"下 onResume 时调用：把网页切到可见可操作 */
+              private boolean captureQueued;
+              private final Runnable captureRunnable = new Runnable() {
+                  @Override
+                  public void run() {
+                      captureQueued = false;
+                      if (!sharedInteractive) return;
+                      Bitmap b = captureSharedWeb();
+                      if (b != null) MainActivity.deliverSnapshot(b);
+                  }
+              };
+
+              /** 用户操作停下来之后再截，截图发生在“空闲”时，不会卡到操作，也不挤占离开那一刻 */
+              private void scheduleSnapshot(long delayMs) {
+                  fadeHandler.removeCallbacks(captureRunnable);
+                  captureQueued = true;
+                  fadeHandler.postDelayed(captureRunnable, delayMs);
+              }
+
+              /** 离开前如果有还没来得及执行的截图任务，立刻补做一次 */
+              public static void flushSnapshotIfPending() {
+                  OverlayService s = activeService;
+                  if (s != null && s.captureQueued) {
+                      s.fadeHandler.removeCallbacks(s.captureRunnable);
+                      s.captureRunnable.run();
+                  }
+              }
+
               /** 把常驻网页当前画面截成一张图（供 Activity 窗口在系统转场时显示）；失败返回 null */
               public static Bitmap captureSharedWeb() {
                   OverlayService s = activeService;
@@ -993,6 +1020,16 @@ jobs:
                               return false;
                           }
                       });
+                      w.setOnTouchListener(new View.OnTouchListener() {
+                          @Override
+                          public boolean onTouch(View v, MotionEvent e) {
+                              int act = e.getActionMasked();
+                              if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                                  scheduleSnapshot(900); // 等惯性滑动停稳再截
+                              }
+                              return false; // 不消费，交给网页自己处理
+                          }
+                      });
                       wm.addView(w, sharedLp);
                       sharedWeb = w;
                       w.loadUrl(START_URL);
@@ -1027,6 +1064,14 @@ jobs:
                   }
               };
 
+              /** 收起 400ms 之后把 View 透明度还原为 1：之后只靠窗口透明度 0.01 保持“不可见但仍在绘制” */
+              private final Runnable restoreViewAlpha = new Runnable() {
+                  @Override
+                  public void run() {
+                      if (sharedWeb != null && !sharedInteractive) sharedWeb.setAlpha(1f);
+                  }
+              };
+
               private void setSharedInteractive(boolean interactive) {
                   if (sharedWeb == null || sharedLp == null) {
                       pendingInteractive = interactive;
@@ -1034,6 +1079,15 @@ jobs:
                   }
                   sharedInteractive = interactive;
                   fadeHandler.removeCallbacks(fadeInRunnable);
+                  fadeHandler.removeCallbacks(restoreViewAlpha);
+                  if (interactive) {
+                      sharedWeb.setAlpha(1f);
+                  } else {
+                      // 改窗口属性要走一趟系统服务，会晚好几帧；View 自己的透明度下一帧就生效，
+                      // 先用它让网页立刻消失，转场结束后再还原
+                      sharedWeb.setAlpha(0f);
+                      fadeHandler.postDelayed(restoreViewAlpha, 400);
+                  }
                   // 收起：立刻变透明；显示：先以很低的透明度变成可操作，再分几步淡入到不透明
                   sharedLp.alpha = 0.01f;
                   int flags = WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
@@ -1049,12 +1103,15 @@ jobs:
                   if (interactive) {
                       fadeStep = 0;
                       fadeHandler.postDelayed(fadeInRunnable, 40);
+                      scheduleSnapshot(900); // 每次回到前台、淡入完成后补一张最新的
                   }
               }
 
               /** 关闭设置里把开关关掉，或者服务销毁时，把常驻网页彻底拆掉，省电省内存 */
               private void teardownSharedWebView() {
                   fadeHandler.removeCallbacks(fadeInRunnable);
+                  fadeHandler.removeCallbacks(restoreViewAlpha);
+                  fadeHandler.removeCallbacks(captureRunnable);
                   if (sharedWeb == null) return;
                   try {
                       wm.removeView(sharedWeb);
@@ -1695,10 +1752,14 @@ jobs:
                   }
               };
 
-              private void captureSnapshotForTransition() {
-                  if (snapshotView == null) return;
-                  Bitmap b = OverlayService.captureSharedWeb();
-                  if (b == null) return;
+              /** 由 OverlayService 提前截好（用户操作停下来之后），这里只负责放进 Activity 窗口 */
+              static void deliverSnapshot(Bitmap b) {
+                  MainActivity a = activeInstance;
+                  if (a != null) a.applySnapshot(b);
+              }
+
+              private void applySnapshot(Bitmap b) {
+                  if (snapshotView == null || b == null) return;
                   // 网页窗口从屏幕最上沿开始画，Activity 内容区在状态栏下面，要把截图往上挪回去对齐
                   int[] loc = new int[2];
                   snapshotView.getLocationOnScreen(loc);
@@ -1709,13 +1770,26 @@ jobs:
                   snapshotBitmap = b; // 不手动 recycle：渲染线程可能还在引用旧图，交给 GC 更稳
               }
 
-              /** 先把网页截图放进 Activity 窗口，等它画上去（约 2 帧）再收起常驻网页，避免出现空白帧 */
+              /**
+               * 离开：截图已经提前备好，这里只负责立刻收起常驻网页，不再在离开的那一刻现截
+               * （现截一张全屏网页要几十毫秒，会把“收起”往后拖，造成顶栏走了、画面还在）。
+               * 只有“从没截过”或“用户刚操作完、截图还没来得及更新”时才会补一张。
+               */
               private void beginLeaveWithSnapshot() {
                   handler.removeCallbacks(enterSingleWebMode);
-                  captureSnapshotForTransition();
-                  hidePending = true;
-                  handler.removeCallbacks(hideWebAfterSnapshot);
-                  handler.postDelayed(hideWebAfterSnapshot, 34);
+                  OverlayService.flushSnapshotIfPending();
+                  if (snapshotBitmap == null) {
+                      Bitmap b = OverlayService.captureSharedWeb();
+                      if (b != null) {
+                          applySnapshot(b);
+                          // 第一次没有备好的截图：等它画上去（约 2 帧）再收网页，避免空白帧
+                          hidePending = true;
+                          handler.removeCallbacks(hideWebAfterSnapshot);
+                          handler.postDelayed(hideWebAfterSnapshot, 34);
+                          return;
+                      }
+                  }
+                  OverlayService.notifyMainBackground();
               }
               /**
                * onResume 触发得比"进入动画真的播完"早，网页立刻弹出来会抢在系统顶栏
