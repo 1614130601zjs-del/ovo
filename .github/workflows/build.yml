@@ -1019,8 +1019,6 @@ jobs:
                           : WindowManager.LayoutParams.TYPE_PHONE;
                   lp = new WindowManager.LayoutParams(size, size, type,
                           WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                                  | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                                  | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
                                   | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                           PixelFormat.TRANSLUCENT);
                   lp.gravity = Gravity.TOP | Gravity.START;
@@ -1225,6 +1223,8 @@ jobs:
                   cardWindowLp = new WindowManager.LayoutParams(
                           cardWindowWidth, WindowManager.LayoutParams.WRAP_CONTENT, type,
                           WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                  | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                                  | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
                                   | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                           PixelFormat.TRANSLUCENT);
                   cardWindowLp.gravity = Gravity.TOP | Gravity.START;
