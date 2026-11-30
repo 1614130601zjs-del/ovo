@@ -994,6 +994,24 @@ jobs:
 
               // ---------- 悬浮状态点 ----------
 
+              private int clamp(int value, int min, int max) {
+                  return Math.max(min, Math.min(max, value));
+              }
+
+              private void resetBallPosition() {
+                  if (lp == null || ball == null) return;
+                  DisplayMetrics dm = getResources().getDisplayMetrics();
+                  int size = lp.width > 0 ? lp.width : (int) (26 * dm.density);
+                  lp.x = Math.max(0, dm.widthPixels - size - (int) (6 * dm.density));
+                  lp.y = clamp((int) (dm.heightPixels * 0.35f), 0,
+                          Math.max(0, dm.heightPixels - size));
+                  prefs().edit().putInt("x", lp.x).putInt("y", lp.y).apply();
+                  try {
+                      wm.updateViewLayout(ball, lp);
+                  } catch (Exception ignored) {
+                  }
+              }
+
               @SuppressWarnings("deprecation")
               private void addBall() {
                   if (!Settings.canDrawOverlays(this)) return;
@@ -1014,8 +1032,12 @@ jobs:
                           PixelFormat.TRANSLUCENT);
                   lp.gravity = Gravity.TOP | Gravity.START;
                   final SharedPreferences sp = prefs();
-                  lp.x = sp.getInt("x", dm.widthPixels - size - (int) (6 * d));
-                  lp.y = sp.getInt("y", (int) (dm.heightPixels * 0.35f));
+                  int defaultX = dm.widthPixels - size - (int) (6 * d);
+                  int defaultY = (int) (dm.heightPixels * 0.35f);
+                  lp.x = clamp(sp.getInt("x", defaultX), 0, Math.max(0, dm.widthPixels - size));
+                  lp.y = clamp(sp.getInt("y", defaultY), 0, Math.max(0, dm.heightPixels - size));
+                  // 旧版本可能保存了屏幕外坐标；启动时自动拉回可见区域。
+                  sp.edit().putInt("x", lp.x).putInt("y", lp.y).apply();
 
                   ball.setOnTouchListener(new View.OnTouchListener() {
                       @Override
@@ -1034,8 +1056,11 @@ jobs:
                                   float dy = e.getRawY() - downY;
                                   if (!moved && Math.abs(dx) < slop && Math.abs(dy) < slop) return true;
                                   moved = true;
-                                  lp.x = startX + (int) dx;
-                                  lp.y = startY + (int) dy;
+                                  DisplayMetrics currentDm = getResources().getDisplayMetrics();
+                                  lp.x = clamp(startX + (int) dx, 0,
+                                          Math.max(0, currentDm.widthPixels - lp.width));
+                                  lp.y = clamp(startY + (int) dy, 0,
+                                          Math.max(0, currentDm.heightPixels - lp.height));
                                   wm.updateViewLayout(ball, lp);
                                   return true;
                               }
@@ -1353,8 +1378,23 @@ jobs:
                   });
                   panel.addView(singleWebBox);
 
+                  TextView resetPosition = new TextView(this);
+                  resetPosition.setText("重置悬浮球位置");
+                  resetPosition.setTextSize(14);
+                  resetPosition.setTypeface(Typeface.DEFAULT_BOLD);
+                  resetPosition.setTextColor(0xFF2563EB);
+                  resetPosition.setPadding(0, (int) (14 * d), 0, (int) (4 * d));
+                  resetPosition.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          resetBallPosition();
+                          Toast.makeText(OverlayService.this, "悬浮球位置已恢复默认", Toast.LENGTH_SHORT).show();
+                      }
+                  });
+                  panel.addView(resetPosition);
+
                   TextView hint = new TextView(this);
-                  hint.setText("关掉「闪回」也能点一下看卡片，只是数据可能是后台限流前的旧值；关掉「状态卡片」则点一下直接回到 App。\n\n常驻单网页模式是实验性功能：你平时用的那一个网页会常驻在悬浮窗里，退到后台时自动切成透明、不可点，回到 App 时自动切回正常；不需要闪回也能一直更新状态。这个设置只决定下次重启 App（完全退出再打开）之后走哪条路，现在改了要重启才生效；如果出现粘贴不了或者明显卡顿，关掉这个开关再重启一次就能退回现在能用的版本。");
+                  hint.setText("关掉「闪回」也能点一下看卡片，只是数据可能是后台限流前的旧值；关掉「状态卡片」则点一下直接回到 App。\n\n常驻单网页模式是实验性功能：开启后，可能会拦截部分 Google 登录、账号管理和设备验证页面的点击操作。遇到这类情况，建议关闭此模式，改用普通模式；切换后需要完全退出并重新打开 OVO 才会生效。\n\n如果悬浮球被自动吸附到屏幕外、找不到了，可以点击上方「重置悬浮球位置」立即恢复默认位置，无需重启 App。悬浮球拖动时也会限制在屏幕范围内，避免再次移出屏幕。");
                   hint.setTextSize(12);
                   hint.setTextColor(0xFF6B6B76);
                   hint.setPadding(0, (int) (10 * d), 0, (int) (4 * d));
