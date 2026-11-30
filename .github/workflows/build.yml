@@ -488,15 +488,25 @@ jobs:
                   row1.addView(pill(ctx, ok ? "成功" : "失败", ok ? GREEN : RED, ok ? GREEN_BG : RED_BG, d));
                   card.addView(row1);
 
-                  // 第二行：时间 + 流式/非流
+                  // 第二行：时间 + 耗时 + 流式/非流
                   LinearLayout row2 = row(ctx);
                   long at = last.optLong("at", 0);
                   String time = at > 0 ? new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date(at)) : "--:--:--";
-                  row2.addView(text(ctx, time, 15, MUTED, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                  row2.addView(text(ctx, time, 15, MUTED, false));
+                  double ms = last.optDouble("durationMS", -1);
+                  if (ms >= 0) {
+                      TextView duration = text(ctx, ms < 1000 ? Math.round(ms) + " ms" : String.format(Locale.US, "%.2f s", ms / 1000.0), 15, FG, false);
+                      LinearLayout.LayoutParams durationLp = new LinearLayout.LayoutParams(
+                              ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                      durationLp.leftMargin = (int) (8 * d);
+                      row2.addView(duration, durationLp);
+                  }
+                  View rowSpacer = new View(ctx);
+                  row2.addView(rowSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
                   row2.addView(pill(ctx, last.optBoolean("stream") ? "流式" : "非流", FG, GRAY_BG, d));
                   card.addView(row2, lp(0, (int) (6 * d), 0, 0));
 
-                  // 第三行：token + 耗时
+                  // 第三行：token
                   LinearLayout row3 = row(ctx);
                   long in = last.optLong("inputTokens", -1);
                   long out = last.optLong("outputTokens", -1);
@@ -509,8 +519,6 @@ jobs:
                   TextView tokens = text(ctx, "", 16, FG, false);
                   tokens.setText(sb);
                   row3.addView(tokens, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                  double ms = last.optDouble("durationMS", -1);
-                  if (ms >= 0) row3.addView(text(ctx, ms < 1000 ? Math.round(ms) + " ms" : String.format(Locale.US, "%.2f s", ms / 1000.0), 15, FG, false));
                   card.addView(row3, lp(0, (int) (10 * d), 0, 0));
 
                   if (!ok) {
