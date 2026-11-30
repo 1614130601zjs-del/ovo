@@ -1264,19 +1264,13 @@ jobs:
                       }
                   });
 
-                  // 球向左滑动，卡片从球的右侧出现；原球的状态和拖动逻辑仍由同一个 BallView 承担。
-                  android.animation.ValueAnimator move = android.animation.ValueAnimator.ofInt(cardOriginX, cardTargetX);
-                  move.setDuration(260);
-                  move.setInterpolator(new android.view.animation.DecelerateInterpolator());
-                  move.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
-                      @Override
-                      public void onAnimationUpdate(android.animation.ValueAnimator animator) {
-                          if (ball == null || lp == null || popupRoot != card) return;
-                          lp.x = (Integer) animator.getAnimatedValue();
-                          try { wm.updateViewLayout(ball, lp); } catch (Exception ignored) {}
-                      }
-                  });
-                  move.start();
+                  // 只更新一次悬浮窗口位置，再用 View 属性动画完成滑动，避免逐帧触发 WindowManager 重排。
+                  final int slideDistance = cardOriginX - cardTargetX;
+                  lp.x = cardTargetX;
+                  ball.setTranslationX(slideDistance);
+                  try { wm.updateViewLayout(ball, lp); } catch (Exception ignored) {}
+                  ball.animate().translationX(0f).setDuration(260)
+                          .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
 
                   // 30 秒后自动收起，避免忘记关
                   card.postDelayed(new Runnable() {
@@ -1409,28 +1403,22 @@ jobs:
                   if (cardPopup && ball != null && lp != null) {
                       popupClosing = true;
                       final View card = popupRoot;
-                      final int fromX = lp.x;
-                      final android.animation.ValueAnimator move = android.animation.ValueAnimator.ofInt(fromX, cardOriginX);
-                      move.setDuration(220);
-                      move.setInterpolator(new android.view.animation.DecelerateInterpolator());
-                      move.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
-                          @Override
-                          public void onAnimationUpdate(android.animation.ValueAnimator animator) {
-                              if (ball == null || lp == null || popupRoot != card) return;
-                              lp.x = (Integer) animator.getAnimatedValue();
-                              try { wm.updateViewLayout(ball, lp); } catch (Exception ignored) {}
-                          }
-                      });
-                      move.addListener(new android.animation.AnimatorListenerAdapter() {
-                          @Override
-                          public void onAnimationEnd(android.animation.Animator animation) {
-                              if (popupRoot == card) removePopupImmediately();
-                          }
-                      });
-                      // 卡片淡出与悬浮球归位并行，结束时再移除窗口，避免最后一帧闪跳。
+                      final int slideDistance = cardOriginX - lp.x;
+                      // 先把窗口一次性放回原位，再用反向 translation 抵消位置变化，随后平滑归位。
+                      lp.x = cardOriginX;
+                      ball.setTranslationX(-slideDistance);
+                      try { wm.updateViewLayout(ball, lp); } catch (Exception ignored) {}
+                      ball.animate().translationX(0f).setDuration(220)
+                              .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                              .withEndAction(new Runnable() {
+                                  @Override
+                                  public void run() {
+                                      if (popupRoot == card) removePopupImmediately();
+                                  }
+                              }).start();
+                      // 卡片淡出与球归位并行；不再逐帧更新悬浮窗口坐标。
                       card.animate().alpha(0f).translationX((int) (10 * getResources().getDisplayMetrics().density))
                               .setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
-                      move.start();
                       return;
                   }
                   removePopupImmediately();
@@ -1441,6 +1429,8 @@ jobs:
                       popupRoot = null;
                   }
                   if (cardPopup && lp != null && ball != null) {
+                      ball.animate().cancel();
+                      ball.setTranslationX(0f);
                       lp.x = cardOriginX;
                       try { wm.updateViewLayout(ball, lp); } catch (Exception ignored) {}
                   }
