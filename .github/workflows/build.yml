@@ -381,8 +381,8 @@ jobs:
 
                   GradientDrawable bg = new GradientDrawable(
                           GradientDrawable.Orientation.TOP_BOTTOM,
-                          night ? new int[] { 0xE6262D38, 0xE61A202A }
-                                : new int[] { 0xEAFBFDFF, 0xE4EAF1F7 });
+                          night ? new int[] { 0xFF252D38, 0xFF252D38 }
+                                : new int[] { 0xFFF8FAFC, 0xFFF8FAFC });
                   bg.setCornerRadius(0);
                   bg.setStroke(Math.max(1, (int) d),
                           night ? 0xFF536174 : 0xFFD5DDE6);
