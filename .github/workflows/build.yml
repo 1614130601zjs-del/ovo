@@ -503,10 +503,10 @@ jobs:
                   LinearLayout row2 = row(ctx);
                   long at = last.optLong("at", 0);
                   String time = at > 0 ? new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date(at)) : "--:--:--";
-                  row2.addView(text(ctx, time, 15, MUTED, false));
+                  row2.addView(text(ctx, time, 12, MUTED, false));
                   double ms = last.optDouble("durationMS", -1);
                   if (ms >= 0) {
-                      TextView duration = text(ctx, ms < 1000 ? Math.round(ms) + " ms" : String.format(Locale.US, "%.2f s", ms / 1000.0), 15, FG, false);
+                      TextView duration = text(ctx, ms < 1000 ? Math.round(ms) + " ms" : String.format(Locale.US, "%.2f s", ms / 1000.0), 12, FG, false);
                       LinearLayout.LayoutParams durationLp = new LinearLayout.LayoutParams(
                               ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                       durationLp.leftMargin = (int) (8 * d);
@@ -521,8 +521,10 @@ jobs:
                       append(tokenText, "↓ " + String.format(Locale.US, "%,d", out), GREEN);
                   }
                   if (tokenText.length() > 0) {
-                      TextView tokens = text(ctx, "", 12, FG, false);
+                      TextView tokens = text(ctx, "", 10, FG, false);
                       tokens.setText(tokenText);
+                      tokens.setSingleLine(true);
+                      tokens.setEllipsize(TextUtils.TruncateAt.END);
                       LinearLayout.LayoutParams tokenLp = new LinearLayout.LayoutParams(
                               ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                       tokenLp.leftMargin = (int) (8 * d);
