@@ -1048,23 +1048,14 @@ jobs:
                * 在"背景安静跑"（不可点、不可聚焦、透明）和"可以操作"（正常显示、可点
                * 可聚焦，支持长按选字/粘贴）之间切换；只改 LayoutParams 的 flags 和
                * alpha，不挪位置不改尺寸，靠 updateViewLayout 应用。
+               *
+               * 显示时不再分几步淡入：这时候 Activity 自己窗口里已经垫着一张刚截的
+               * 页面快照（见 MainActivity.applySnapshot），内容和真网页一致，真网页
+               * 直接整体切到不透明也不会有"啪"一下的视觉落差；反而分步淡入要多次
+               * 调用 updateViewLayout（它本身就会晚好几帧），叠在系统转场动画上更容易
+               * 显得卡——这正是"进入 App 有割裂感"的一个主要来源，去掉它。
                */
               private final android.os.Handler fadeHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-              private int fadeStep;
-              /** 网页淡入：分几步把窗口透明度拉满，避免网页在系统转场里“啪”地一下突然出现 */
-              private final Runnable fadeInRunnable = new Runnable() {
-                  @Override
-                  public void run() {
-                      if (sharedWeb == null || sharedLp == null || !sharedInteractive) return;
-                      fadeStep++;
-                      sharedLp.alpha = Math.min(1f, 0.01f + fadeStep * 0.3f);
-                      try {
-                          wm.updateViewLayout(sharedWeb, sharedLp);
-                      } catch (Exception ignored) {
-                      }
-                      if (sharedLp.alpha < 1f) fadeHandler.postDelayed(this, 40);
-                  }
-              };
 
               /** 收起 400ms 之后把 View 透明度还原为 1：之后只靠窗口透明度 0.01 保持“不可见但仍在绘制” */
               private final Runnable restoreViewAlpha = new Runnable() {
@@ -1080,7 +1071,6 @@ jobs:
                       return;
                   }
                   sharedInteractive = interactive;
-                  fadeHandler.removeCallbacks(fadeInRunnable);
                   fadeHandler.removeCallbacks(restoreViewAlpha);
                   if (interactive) {
                       sharedWeb.setAlpha(1f);
@@ -1090,8 +1080,8 @@ jobs:
                       sharedWeb.setAlpha(0f);
                       fadeHandler.postDelayed(restoreViewAlpha, 400);
                   }
-                  // 收起：立刻变透明；显示：先以很低的透明度变成可操作，再分几步淡入到不透明
-                  sharedLp.alpha = 0.01f;
+                  // 收起：立刻变透明；显示：一步到位切到不透明（快照已经垫底，不需要再分步淡入）
+                  sharedLp.alpha = interactive ? 1f : 0.01f;
                   int flags = WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
                   if (!interactive) {
                       flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -1103,15 +1093,12 @@ jobs:
                   } catch (Exception ignored) {
                   }
                   if (interactive) {
-                      fadeStep = 0;
-                      fadeHandler.postDelayed(fadeInRunnable, 40);
-                      scheduleSnapshot(900); // 每次回到前台、淡入完成后补一张最新的
+                      scheduleSnapshot(900); // 回到前台、稳定之后补一张最新的
                   }
               }
 
               /** 关闭设置里把开关关掉，或者服务销毁时，把常驻网页彻底拆掉，省电省内存 */
               private void teardownSharedWebView() {
-                  fadeHandler.removeCallbacks(fadeInRunnable);
                   fadeHandler.removeCallbacks(restoreViewAlpha);
                   fadeHandler.removeCallbacks(captureRunnable);
                   if (sharedWeb == null) return;
@@ -1773,33 +1760,32 @@ jobs:
               }
 
               /**
-               * 离开：截图已经提前备好，这里只负责立刻收起常驻网页，不再在离开的那一刻现截
-               * （现截一张全屏网页要几十毫秒，会把“收起”往后拖，造成顶栏走了、画面还在）。
-               * 只有“从没截过”或“用户刚操作完、截图还没来得及更新”时才会补一张。
+               * 离开：先尽量现截一张最新的垫进 Activity 窗口，再收起常驻网页——哪怕手上
+               * 已经有一张缓存的快照也要重截，因为那张可能是几百毫秒前的，这期间页面可能
+               * 已经变了（比如刚好出结果）。重截失败（比如页面正处于不可读状态）才退回用
+               * 缓存那张；两种都没有就只能直接收起，没法垫图。
                */
               private void beginLeaveWithSnapshot() {
                   handler.removeCallbacks(enterSingleWebMode);
                   OverlayService.flushSnapshotIfPending();
-                  if (snapshotBitmap == null) {
-                      Bitmap b = OverlayService.captureSharedWeb();
-                      if (b != null) {
-                          applySnapshot(b);
-                          // 第一次没有备好的截图：等它画上去（约 2 帧）再收网页，避免空白帧
-                          hidePending = true;
-                          handler.removeCallbacks(hideWebAfterSnapshot);
-                          handler.postDelayed(hideWebAfterSnapshot, 34);
-                          return;
-                      }
+                  Bitmap fresh = OverlayService.captureSharedWeb();
+                  if (fresh != null) applySnapshot(fresh);
+                  if (snapshotBitmap != null) {
+                      // 等快照画上去（约 2 帧）再收网页，避免空白帧
+                      hidePending = true;
+                      handler.removeCallbacks(hideWebAfterSnapshot);
+                      handler.postDelayed(hideWebAfterSnapshot, 34);
+                      return;
                   }
                   OverlayService.notifyMainBackground();
               }
               /**
-               * onResume 触发得比"进入动画真的播完"早，网页立刻弹出来会抢在系统顶栏
-               * 之前，看起来像是"跳"了一下。故意等一小会儿再让网页变可见可操作，
-               * 让它别抢在系统转场前面；具体等多久是拍的，不一定每台机器都合适，
-               * 效果不理想（太晚/太早）可以再调。
+               * onResume 触发得比"进入动画真的播完"早。这时 Activity 自己窗口里已经垫
+               * 着离开前那张快照（见 onResume 里的 applySnapshot），所以这个延迟现在只是
+               * 给系统转场留一点余量，不用像之前分步淡入那样等很久；具体等多久是拍的，
+               * 不一定每台机器都合适，效果不理想（太晚/太早）可以再调。
                */
-              private static final long ENTER_SYNC_DELAY_MS = 200;
+              private static final long ENTER_SYNC_DELAY_MS = 90;
               private final Runnable enterSingleWebMode = new Runnable() {
                   @Override
                   public void run() {
@@ -1978,8 +1964,14 @@ jobs:
                       // onWindowFocusChanged(false)，又把常驻网页切回不可聚焦、焦点还回来，
                       // 又触发 onWindowFocusChanged(true)……来回抢焦点，界面疯狂跳动。
                       // onResume/onPause 只跟 Activity 生命周期挂钩，不会被这个抢焦点循环
-                      // 重新触发，所以老老实实用它们；只是进入这边故意晚一点点触发，
-                      // 见 ENTER_SYNC_DELAY_MS 的注释。
+                      // 重新触发，所以老老实实用它们。
+                      //
+                      // 进来这一刻先按网页当前真实状态补截一张垫底——网页在后台这段时间
+                      // 状态可能已经变了（比如后台跑出了新结果），比沿用离开前那张旧图更准；
+                      // 失败就保留原来的旧图，不强求。垫好图之后再故意晚一点点让真网页
+                      // 显示出来，见 ENTER_SYNC_DELAY_MS 的注释。
+                      Bitmap freshEnter = OverlayService.captureSharedWeb();
+                      if (freshEnter != null) applySnapshot(freshEnter);
                       handler.removeCallbacks(enterSingleWebMode);
                       handler.postDelayed(enterSingleWebMode, ENTER_SYNC_DELAY_MS);
                   } else {
