@@ -364,15 +364,15 @@ jobs:
                           & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                           == android.content.res.Configuration.UI_MODE_NIGHT_YES;
 
-                  // 跟随系统日夜模式切换磨砂气泡与文字配色。
+                  // 跟随系统日夜模式切换纯色气泡与文字配色。
                   FG = night ? 0xFFF3F4F6 : 0xFF20242B;
                   MUTED = night ? 0xFFB0B8C4 : 0xFF687383;
                   GREEN = night ? 0xFF65D99A : 0xFF15803D;
-                  GREEN_BG = night ? 0x4437B978 : 0x3322A06B;
+                  GREEN_BG = night ? 0xFF234A3A : 0xFFE2F3E9;
                   RED = night ? 0xFFFF8585 : 0xFFDC2626;
-                  RED_BG = night ? 0x44EF4444 : 0x33DC2626;
+                  RED_BG = night ? 0xFF542D34 : 0xFFFCE8E8;
                   BLUE = night ? 0xFF8CB8FF : 0xFF2563EB;
-                  GRAY_BG = night ? 0x333C4654 : 0x332F4055;
+                  GRAY_BG = night ? 0xFF35404E : 0xFFE8EDF2;
 
                   LinearLayout card = new LinearLayout(ctx);
                   card.setOrientation(LinearLayout.VERTICAL);
@@ -385,7 +385,7 @@ jobs:
                                 : new int[] { 0xEAFBFDFF, 0xE4EAF1F7 });
                   bg.setCornerRadius(0);
                   bg.setStroke(Math.max(1, (int) d),
-                          night ? 0x667F91A8 : 0x99FFFFFF);
+                          night ? 0xFF536174 : 0xFFD5DDE6);
                   card.setBackground(bg);
                   card.setElevation(12 * d);
                   card.setClipToOutline(true);
@@ -413,7 +413,7 @@ jobs:
                   TextView close = text(ctx, "关闭", 14, MUTED, false);
                   close.setPadding((int) (13 * d), (int) (9 * d), (int) (13 * d), (int) (9 * d));
                   GradientDrawable closeBg = new GradientDrawable();
-                  closeBg.setColor(night ? 0x334B5665 : 0x33A8B5C5);
+                  closeBg.setColor(night ? 0xFF3A4655 : 0xFFE8EDF2);
                   closeBg.setCornerRadius(0);
                   close.setBackground(closeBg);
                   close.setOnClickListener(new View.OnClickListener() {
@@ -424,7 +424,7 @@ jobs:
                   TextView open = text(ctx, "回到 App", 14, BLUE, true);
                   open.setPadding((int) (13 * d), (int) (9 * d), (int) (13 * d), (int) (9 * d));
                   GradientDrawable openBg = new GradientDrawable();
-                  openBg.setColor(night ? 0x443B82F6 : 0x332D78E8);
+                  openBg.setColor(night ? 0xFF263F63 : 0xFFE4EDFC);
                   openBg.setCornerRadius(0);
                   open.setBackground(openBg);
                   open.setOnClickListener(new View.OnClickListener() {
@@ -481,9 +481,9 @@ jobs:
                   int bubblePad = (int) (8 * d);
                   bubble.setPadding(bubblePad, bubblePad, bubblePad, bubblePad);
                   GradientDrawable bubbleBg = new GradientDrawable();
-                  bubbleBg.setColor(night ? 0x44343E4B : 0x44FFFFFF);
+                  bubbleBg.setColor(night ? 0xFF303A47 : 0xFFFFFFFF);
                   bubbleBg.setCornerRadius(0);
-                  bubbleBg.setStroke(Math.max(1, (int) d), night ? 0x557F91A8 : 0x668A9AAF);
+                  bubbleBg.setStroke(Math.max(1, (int) d), night ? 0xFF536174 : 0xFFD5DDE6);
                   bubble.setBackground(bubbleBg);
 
                   boolean ok = "success".equals(last.optString("result"));
@@ -1325,90 +1325,132 @@ jobs:
               @SuppressWarnings("deprecation")
               private void showSettings() {
                   final float d = getResources().getDisplayMetrics().density;
+                  boolean night = (getResources().getConfiguration().uiMode
+                          & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                          == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+                  final int fg = night ? 0xFFF3F4F6 : 0xFF20242B;
+                  final int muted = night ? 0xFFB0B8C4 : 0xFF687383;
+                  final int panelColor = night ? 0xFF1A202A : 0xFFF8FAFC;
+                  final int bubbleColor = night ? 0xFF2A333F : 0xFFFFFFFF;
+                  final int borderColor = night ? 0xFF536174 : 0xFFD5DDE6;
+                  final int accent = night ? 0xFF8CB8FF : 0xFF2563EB;
 
                   FrameLayout root = new FrameLayout(this);
-                  root.setBackgroundColor(0x66000000);
+                  root.setBackgroundColor(0x00000000);
                   root.setOnClickListener(new View.OnClickListener() {
                       @Override
-                      public void onClick(View v) {
-                          hidePopup();
-                      }
+                      public void onClick(View v) { hidePopup(); }
                   });
 
                   LinearLayout panel = new LinearLayout(this);
                   panel.setOrientation(LinearLayout.VERTICAL);
-                  int pad = (int) (16 * d);
+                  int pad = (int) (12 * d);
                   panel.setPadding(pad, pad, pad, pad);
-                  GradientDrawable bg = new GradientDrawable();
-                  bg.setColor(0xFFFFFFFF);
-                  bg.setCornerRadius(16 * d);
-                  panel.setBackground(bg);
+                  GradientDrawable panelBg = new GradientDrawable();
+                  panelBg.setColor(panelColor);
+                  panelBg.setCornerRadius(0);
+                  panelBg.setStroke(Math.max(1, (int) d), borderColor);
+                  panel.setBackground(panelBg);
+                  panel.setElevation(8 * d);
                   panel.setClickable(true);
 
                   TextView title = new TextView(this);
                   title.setText("悬浮点设置");
                   title.setTextSize(16);
                   title.setTypeface(Typeface.DEFAULT_BOLD);
-                  title.setTextColor(0xFF18181B);
+                  title.setTextColor(fg);
+                  title.setPadding((int) (3 * d), 0, 0, (int) (8 * d));
                   panel.addView(title);
 
                   final SharedPreferences sp = prefs();
+                  // 选项 1 是状态卡片的基础开关，固定开启，不允许关闭。
+                  sp.edit().putBoolean(PREF_CARD, true).apply();
+
+                  LinearLayout options = new LinearLayout(this);
+                  options.setOrientation(LinearLayout.VERTICAL);
+                  options.setPadding((int) (9 * d), (int) (5 * d), (int) (9 * d), (int) (7 * d));
+                  GradientDrawable optionsBg = new GradientDrawable();
+                  optionsBg.setColor(bubbleColor);
+                  optionsBg.setCornerRadius(0);
+                  optionsBg.setStroke(Math.max(1, (int) d), borderColor);
+                  options.setBackground(optionsBg);
 
                   CheckBox cardBox = new CheckBox(this);
-                  cardBox.setText("点一下显示状态卡片");
-                  cardBox.setChecked(sp.getBoolean(PREF_CARD, true));
-                  cardBox.setPadding(0, (int) (14 * d), 0, 0);
-                  cardBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-                      @Override
-                      public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                          sp.edit().putBoolean(PREF_CARD, isChecked).apply();
-                      }
-                  });
-                  panel.addView(cardBox);
+                  cardBox.setText("1  状态卡片");
+                  cardBox.setTextColor(fg);
+                  cardBox.setTextSize(14);
+                  cardBox.setChecked(true);
+                  cardBox.setEnabled(false);
+                  cardBox.setPadding(0, (int) (3 * d), 0, (int) (3 * d));
+                  options.addView(cardBox);
 
                   CheckBox flashBox = new CheckBox(this);
-                  flashBox.setText("点一下先闪回 App 抓最新结果（会短暂切换页面）");
+                  flashBox.setText("2  闪回抓取");
+                  flashBox.setTextColor(fg);
+                  flashBox.setTextSize(14);
                   flashBox.setChecked(sp.getBoolean(PREF_FLASH, false));
-                  flashBox.setPadding(0, (int) (6 * d), 0, 0);
+                  flashBox.setPadding(0, (int) (3 * d), 0, (int) (3 * d));
                   flashBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
                       @Override
                       public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
                           sp.edit().putBoolean(PREF_FLASH, isChecked).apply();
                       }
                   });
-                  panel.addView(flashBox);
+                  options.addView(flashBox);
 
                   CheckBox singleWebBox = new CheckBox(this);
-                  singleWebBox.setText("常驻单网页模式（实验，需要重启 App 生效）");
+                  singleWebBox.setText("3  常驻单网页");
+                  singleWebBox.setTextColor(fg);
+                  singleWebBox.setTextSize(14);
                   singleWebBox.setChecked(sp.getBoolean(PREF_SINGLE_WEB, false));
-                  singleWebBox.setPadding(0, (int) (14 * d), 0, 0);
+                  singleWebBox.setPadding(0, (int) (3 * d), 0, (int) (3 * d));
                   singleWebBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
                       @Override
                       public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
                           sp.edit().putBoolean(PREF_SINGLE_WEB, isChecked).apply();
                       }
                   });
-                  panel.addView(singleWebBox);
+                  options.addView(singleWebBox);
+                  LinearLayout.LayoutParams optionsLp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  optionsLp.bottomMargin = (int) (7 * d);
+                  panel.addView(options, optionsLp);
+
+                  // 备注作为第二个独立气泡，与模式选项直接区分，不再混排。
+                  LinearLayout notes = new LinearLayout(this);
+                  notes.setOrientation(LinearLayout.VERTICAL);
+                  notes.setPadding((int) (10 * d), (int) (7 * d), (int) (10 * d), (int) (8 * d));
+                  GradientDrawable notesBg = new GradientDrawable();
+                  notesBg.setColor(bubbleColor);
+                  notesBg.setCornerRadius(0);
+                  notesBg.setStroke(Math.max(1, (int) d), borderColor);
+                  notes.setBackground(notesBg);
+
+                  TextView notesTitle = new TextView(this);
+                  notesTitle.setText("备注");
+                  notesTitle.setTextSize(13);
+                  notesTitle.setTypeface(Typeface.DEFAULT_BOLD);
+                  notesTitle.setTextColor(muted);
+                  notes.addView(notesTitle);
 
                   TextView hint = new TextView(this);
-                  hint.setText("1（状态卡片）必开。2（闪回抓取）会强制切回一次 App 获取最新结果，必然有闪回感；3（常驻单网页）保活能力更强，但输出状态不保证完全同步，觉得状态久未更新时，可点悬浮球拉取最新快照。2/3 按需求选择。\n\n选择 13 时，可能会拦截部分 Google 登录、账号管理和设备验证页面的点击操作；遇到这类情况，建议改用 12。切换后需完全退出并重新打开 OVO。\n\n悬浮球若跑到屏幕外，完全退出并重新启动 OVO 即可恢复默认位置；拖动范围也限制在屏幕内。");
+                  hint.setText("2 会强制切回一次 App 获取最新结果，必然有闪回感；3 保活能力更强，但输出状态不保证完全同步，状态久未更新时可点悬浮球拉取最新快照。2/3 按需求选择。\n\n选择 13 时，可能会拦截部分 Google 登录、账号管理和设备验证页面的点击操作；遇到这类情况，建议改用 12。切换后需完全退出并重新打开 OVO。\n\n悬浮球若跑到屏幕外，完全退出并重新启动 OVO 即可恢复默认位置；拖动范围也限制在屏幕内。");
                   hint.setTextSize(12);
-                  hint.setTextColor(0xFF6B6B76);
-                  hint.setPadding(0, (int) (10 * d), 0, (int) (4 * d));
-                  panel.addView(hint);
+                  hint.setTextColor(muted);
+                  hint.setPadding(0, (int) (4 * d), 0, 0);
+                  notes.addView(hint);
+                  panel.addView(notes);
 
                   TextView close = new TextView(this);
                   close.setText("关闭");
                   close.setTextSize(14);
                   close.setTypeface(Typeface.DEFAULT_BOLD);
-                  close.setTextColor(0xFF2563EB);
+                  close.setTextColor(accent);
                   close.setGravity(Gravity.END);
-                  close.setPadding(0, (int) (12 * d), 0, 0);
+                  close.setPadding(0, (int) (8 * d), (int) (2 * d), 0);
                   close.setOnClickListener(new View.OnClickListener() {
                       @Override
-                      public void onClick(View v) {
-                          hidePopup();
-                      }
+                      public void onClick(View v) { hidePopup(); }
                   });
                   panel.addView(close);
 
