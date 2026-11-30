@@ -715,6 +715,34 @@ jobs:
               }
 
               /** MainActivity 在"常驻单网页模式"下 onResume 时调用：把网页切到可见可操作 */
+              /** 把常驻网页当前画面截成一张图（供 Activity 窗口在系统转场时显示）；失败返回 null */
+              public static Bitmap captureSharedWeb() {
+                  OverlayService s = activeService;
+                  if (s == null || s.sharedWeb == null) return null;
+                  WebView w = s.sharedWeb;
+                  int width = w.getWidth();
+                  int height = w.getHeight();
+                  if (width <= 0 || height <= 0) return null;
+                  try {
+                      Bitmap b = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                      w.draw(new android.graphics.Canvas(b));
+                      // 截图失败的常见表现：整张全透明或纯黑。抽样检查，失败就丢弃，宁可不用也别闪黑屏
+                      boolean anyOpaque = false;
+                      boolean anyNotBlack = false;
+                      for (int i = 1; i <= 5; i++) {
+                          for (int j = 1; j <= 5; j++) {
+                              int px = b.getPixel(width * i / 6, height * j / 6);
+                              if ((px >>> 24) != 0) anyOpaque = true;
+                              if (px != 0xFF000000 && (px >>> 24) != 0) anyNotBlack = true;
+                          }
+                      }
+                      if (!anyOpaque || !anyNotBlack) return null;
+                      return b;
+                  } catch (Throwable t) {
+                      return null;
+                  }
+              }
+
               public static void notifyMainForeground() {
                   OverlayService s = activeService;
                   if (s == null) return;
@@ -1630,7 +1658,7 @@ jobs:
                   MainActivity a = activeInstance;
                   if (a != null) {
                       // 先把常驻网页收起来，再退后台，避免网页在画面里多停留一下
-                      if (a.singleWebMode) OverlayService.notifyMainBackground();
+                      if (a.singleWebMode) a.beginLeaveWithSnapshot();
                       a.moveTaskToBack(true);
                   }
               }
@@ -1651,6 +1679,44 @@ jobs:
               private boolean singleWebMode;
 
               private final Handler handler = new Handler(Looper.getMainLooper());
+
+              /**
+               * 单网页模式：Activity 自己的窗口里放一张网页截图。系统转场（离开/回来）搬运和动画的
+               * 是这个窗口，里面有网页画面，才能和顶栏同步；转场之外的时间，真正显示的仍是常驻网页。
+               */
+              private android.widget.ImageView snapshotView;
+              private Bitmap snapshotBitmap;
+              private boolean hidePending;
+              private final Runnable hideWebAfterSnapshot = new Runnable() {
+                  @Override
+                  public void run() {
+                      hidePending = false;
+                      OverlayService.notifyMainBackground();
+                  }
+              };
+
+              private void captureSnapshotForTransition() {
+                  if (snapshotView == null) return;
+                  Bitmap b = OverlayService.captureSharedWeb();
+                  if (b == null) return;
+                  // 网页窗口从屏幕最上沿开始画，Activity 内容区在状态栏下面，要把截图往上挪回去对齐
+                  int[] loc = new int[2];
+                  snapshotView.getLocationOnScreen(loc);
+                  android.graphics.Matrix m = new android.graphics.Matrix();
+                  m.setTranslate(-loc[0], -loc[1]);
+                  snapshotView.setImageMatrix(m);
+                  snapshotView.setImageBitmap(b);
+                  snapshotBitmap = b; // 不手动 recycle：渲染线程可能还在引用旧图，交给 GC 更稳
+              }
+
+              /** 先把网页截图放进 Activity 窗口，等它画上去（约 2 帧）再收起常驻网页，避免出现空白帧 */
+              private void beginLeaveWithSnapshot() {
+                  handler.removeCallbacks(enterSingleWebMode);
+                  captureSnapshotForTransition();
+                  hidePending = true;
+                  handler.removeCallbacks(hideWebAfterSnapshot);
+                  handler.postDelayed(hideWebAfterSnapshot, 34);
+              }
               /**
                * onResume 触发得比"进入动画真的播完"早，网页立刻弹出来会抢在系统顶栏
                * 之前，看起来像是"跳"了一下。故意等一小会儿再让网页变可见可操作，
@@ -1684,8 +1750,12 @@ jobs:
                       requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
                   }
                   if (singleWebMode) {
-                      View shell = new View(this);
-                      shell.setBackgroundColor(0x00000000);
+                      android.widget.FrameLayout shell = new android.widget.FrameLayout(this);
+                      snapshotView = new android.widget.ImageView(this);
+                      snapshotView.setScaleType(android.widget.ImageView.ScaleType.MATRIX);
+                      shell.addView(snapshotView, new android.widget.FrameLayout.LayoutParams(
+                              android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                              android.view.ViewGroup.LayoutParams.MATCH_PARENT));
                       setContentView(shell);
                   } else {
                       loadScripts();
@@ -1851,8 +1921,7 @@ jobs:
               public void onUserLeaveHint() {
                   super.onUserLeaveHint();
                   if (singleWebMode) {
-                      handler.removeCallbacks(enterSingleWebMode);
-                      OverlayService.notifyMainBackground();
+                      beginLeaveWithSnapshot();
                       // 保险：手势中途取消、其实没离开（没走到 onPause）时，过一会儿把网页放回来
                       handler.removeCallbacks(reshowIfStillHere);
                       handler.postDelayed(reshowIfStillHere, 700);
@@ -1875,7 +1944,7 @@ jobs:
                       // 离开本来就比内容"慢半拍"（onPause 本身就是系统故意延后调用的），
                       // 这边不加延迟，尽量快地把网页切回后台状态。
                       handler.removeCallbacks(enterSingleWebMode);
-                      OverlayService.notifyMainBackground();
+                      if (!hidePending) OverlayService.notifyMainBackground();
                   }
               }
 
@@ -1888,6 +1957,8 @@ jobs:
               protected void onDestroy() {
                   handler.removeCallbacks(enterSingleWebMode);
                   handler.removeCallbacks(reshowIfStillHere);
+                  handler.removeCallbacks(hideWebAfterSnapshot);
+                  if (snapshotView != null) snapshotView.setImageDrawable(null);
                   webRef = null;
                   if (activeInstance == this) activeInstance = null;
                   if (web != null) {
