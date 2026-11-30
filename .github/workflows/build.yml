@@ -982,13 +982,32 @@ jobs:
                * 可聚焦，支持长按选字/粘贴）之间切换；只改 LayoutParams 的 flags 和
                * alpha，不挪位置不改尺寸，靠 updateViewLayout 应用。
                */
+              private final android.os.Handler fadeHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+              private int fadeStep;
+              /** 网页淡入：分几步把窗口透明度拉满，避免网页在系统转场里“啪”地一下突然出现 */
+              private final Runnable fadeInRunnable = new Runnable() {
+                  @Override
+                  public void run() {
+                      if (sharedWeb == null || sharedLp == null || !sharedInteractive) return;
+                      fadeStep++;
+                      sharedLp.alpha = Math.min(1f, 0.01f + fadeStep * 0.3f);
+                      try {
+                          wm.updateViewLayout(sharedWeb, sharedLp);
+                      } catch (Exception ignored) {
+                      }
+                      if (sharedLp.alpha < 1f) fadeHandler.postDelayed(this, 40);
+                  }
+              };
+
               private void setSharedInteractive(boolean interactive) {
                   if (sharedWeb == null || sharedLp == null) {
                       pendingInteractive = interactive;
                       return;
                   }
                   sharedInteractive = interactive;
-                  sharedLp.alpha = interactive ? 1f : 0.01f;
+                  fadeHandler.removeCallbacks(fadeInRunnable);
+                  // 收起：立刻变透明；显示：先以很低的透明度变成可操作，再分几步淡入到不透明
+                  sharedLp.alpha = 0.01f;
                   int flags = WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
                   if (!interactive) {
                       flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -999,10 +1018,15 @@ jobs:
                       wm.updateViewLayout(sharedWeb, sharedLp);
                   } catch (Exception ignored) {
                   }
+                  if (interactive) {
+                      fadeStep = 0;
+                      fadeHandler.postDelayed(fadeInRunnable, 40);
+                  }
               }
 
               /** 关闭设置里把开关关掉，或者服务销毁时，把常驻网页彻底拆掉，省电省内存 */
               private void teardownSharedWebView() {
+                  fadeHandler.removeCallbacks(fadeInRunnable);
                   if (sharedWeb == null) return;
                   try {
                       wm.removeView(sharedWeb);
@@ -1604,7 +1628,11 @@ jobs:
               /** 把当前实例闪回后台（只能在主线程调用） */
               public static void requestMinimize() {
                   MainActivity a = activeInstance;
-                  if (a != null) a.moveTaskToBack(true);
+                  if (a != null) {
+                      // 先把常驻网页收起来，再退后台，避免网页在画面里多停留一下
+                      if (a.singleWebMode) OverlayService.notifyMainBackground();
+                      a.moveTaskToBack(true);
+                  }
               }
 
               public static boolean isForeground() {
@@ -1814,9 +1842,34 @@ jobs:
                   }
               }
 
+              /**
+               * 用户主动离开（Home / 多任务 / 切到别的应用）时，系统会在 onPause 之前先调用它，
+               * 正好对上系统开始转场的那一刻。在这里就把常驻网页收起来，网页就不会在转场里
+               * 多停留一下才消失。不依赖窗口焦点，不会引发抢焦点的循环。
+               */
+              @Override
+              public void onUserLeaveHint() {
+                  super.onUserLeaveHint();
+                  if (singleWebMode) {
+                      handler.removeCallbacks(enterSingleWebMode);
+                      OverlayService.notifyMainBackground();
+                      // 保险：手势中途取消、其实没离开（没走到 onPause）时，过一会儿把网页放回来
+                      handler.removeCallbacks(reshowIfStillHere);
+                      handler.postDelayed(reshowIfStillHere, 700);
+                  }
+              }
+
+              private final Runnable reshowIfStillHere = new Runnable() {
+                  @Override
+                  public void run() {
+                      if (activeInstance == MainActivity.this) OverlayService.notifyMainForeground();
+                  }
+              };
+
               @Override
               protected void onPause() {
                   super.onPause();
+                  handler.removeCallbacks(reshowIfStillHere);
                   if (activeInstance == this) activeInstance = null;
                   if (singleWebMode) {
                       // 离开本来就比内容"慢半拍"（onPause 本身就是系统故意延后调用的），
@@ -1834,6 +1887,7 @@ jobs:
               @Override
               protected void onDestroy() {
                   handler.removeCallbacks(enterSingleWebMode);
+                  handler.removeCallbacks(reshowIfStillHere);
                   webRef = null;
                   if (activeInstance == this) activeInstance = null;
                   if (web != null) {
