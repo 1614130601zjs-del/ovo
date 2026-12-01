@@ -348,6 +348,8 @@ jobs:
           public final class StatusCard {
               private static volatile String replayStage = "";
               private static volatile TextView replayStatusView;
+              private static String normalStatusText = "";
+              private static int normalStatusColor = 0xFF6B6B76;
 
               private StatusCard() {}
 
@@ -381,6 +383,10 @@ jobs:
                   } else if ("idle".equals(stage)) {
                       view.setText("已取消回传等待");
                       view.setTextColor(MUTED);
+                  } else if (stage == null || stage.isEmpty()) {
+                      // 清除回传覆盖，恢复这张卡原本的酒馆状态行。
+                      view.setText(normalStatusText);
+                      view.setTextColor(normalStatusColor);
                   }
               }
 
@@ -699,6 +705,8 @@ jobs:
                   } else {
                       stateText = "未连接";
                   }
+                  normalStatusText = stateText;
+                  normalStatusColor = stateColor;
                   TextView stateView = text(ctx, stateText, 14, stateColor, true);
                   replayStatusView = stateView;
                   if (!replayStage.isEmpty()) applyReplayStatus(stateView, replayStage);
