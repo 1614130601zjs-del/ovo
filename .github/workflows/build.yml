@@ -358,7 +358,7 @@ jobs:
               private static int GRAY_BG = 0xFFEFEFF1;
 
               public static View build(final Context ctx, JSONObject snap, String message,
-                                       final Runnable onOpenApp, final Runnable onClose, final Runnable onCopy, final Runnable onError) {
+                                       final Runnable onOpenApp, final Runnable onClose, final Runnable onCopy, final Runnable onError, final Runnable onReplay) {
                   final float d = ctx.getResources().getDisplayMetrics().density;
                   boolean night = (ctx.getResources().getConfiguration().uiMode
                           & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
@@ -438,6 +438,16 @@ jobs:
                           public void onClick(View v) { if (lastIsError) onError.run(); else onCopy.run(); }
                       });
                   }
+                  TextView replay = null;
+                  if (hasLast) {
+                      replay = text(ctx, "回传", 14, BLUE, false);
+                      replay.setPadding((int) (13 * d), (int) (9 * d), (int) (13 * d), (int) (9 * d));
+                      GradientDrawable replayBg = new GradientDrawable();
+                      replayBg.setColor(night ? 0xFF263F63 : 0xFFE4EDFC);
+                      replayBg.setCornerRadius(0);
+                      replay.setBackground(replayBg);
+                      replay.setOnClickListener(v -> onReplay.run());
+                  }
 
                   TextView open = text(ctx, "回到 App", 14, BLUE, true);
                   open.setPadding((int) (13 * d), (int) (9 * d), (int) (13 * d), (int) (9 * d));
@@ -457,10 +467,88 @@ jobs:
                       copyLp.leftMargin = (int) (8 * d);
                       buttons.addView(copy, copyLp);
                   }
+                  if (replay != null) {
+                      LinearLayout.LayoutParams replayLp = new LinearLayout.LayoutParams(
+                              ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                      replayLp.leftMargin = (int) (8 * d);
+                      buttons.addView(replay, replayLp);
+                  }
                   LinearLayout.LayoutParams openLp = new LinearLayout.LayoutParams(
                           ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                   openLp.leftMargin = (int) (8 * d);
                   buttons.addView(open, openLp);
+                  LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  blp.topMargin = (int) (4 * d);
+                  card.addView(buttons, blp);
+                  return card;
+              }
+
+              /** 缓存脚本回传正文详情，沿用状态卡外壳并支持长文本滚动。 */
+              public static View buildReplayDetail(final Context ctx, JSONObject cache, final Runnable onClose) {
+                  final float d = ctx.getResources().getDisplayMetrics().density;
+                  boolean night = (ctx.getResources().getConfiguration().uiMode
+                          & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                          == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+                  FG = night ? 0xFFF3F4F6 : 0xFF20242B;
+                  MUTED = night ? 0xFFB0B8C4 : 0xFF687383;
+                  BLUE = night ? 0xFF8CB8FF : 0xFF2563EB;
+                  LinearLayout card = new LinearLayout(ctx);
+                  card.setOrientation(LinearLayout.VERTICAL);
+                  int pad = (int) (16 * d);
+                  card.setPadding(pad, (int) (9 * d), pad, (int) (5 * d));
+                  GradientDrawable bg = new GradientDrawable();
+                  bg.setColor(night ? 0xFF252D38 : 0xFFF8FAFC);
+                  bg.setCornerRadius(0);
+                  bg.setStroke(Math.max(1, (int) d), night ? 0xFF536174 : 0xFFD5DDE6);
+                  card.setBackground(bg);
+                  card.setElevation(12 * d);
+                  card.setClipToOutline(true);
+                  card.setClickable(true);
+                  card.setOnClickListener(v -> onClose.run());
+                  LinearLayout head = row(ctx);
+                  head.addView(pill(ctx, "缓存回传", BLUE, night ? 0xFF263F63 : 0xFFE4EDFC, d));
+                  card.addView(head, lp(0, 0, 0, (int) (6 * d)));
+                  String bodyText = cache != null ? cache.optString("text", "") : "";
+                  boolean parsed = cache != null && cache.optBoolean("parsed", false);
+                  boolean filtered = cache != null && cache.optBoolean("filtered", false);
+                  int rawLength = cache != null ? cache.optInt("rawLength", bodyText.length()) : 0;
+                  String meta = bodyText.isEmpty() ? "当前没有可用的缓存回传内容"
+                          : (parsed ? "已识别正文" : "原始缓存") +
+                            (filtered ? " · 已精简 " + rawLength + " → " + bodyText.length() + " 字"
+                                      : " · " + bodyText.length() + " 字");
+                  card.addView(text(ctx, meta, 11, MUTED, false), lp(0, 0, 0, (int) (6 * d)));
+                  LinearLayout bubble = new LinearLayout(ctx);
+                  bubble.setOrientation(LinearLayout.VERTICAL);
+                  int bp = (int) (8 * d);
+                  bubble.setPadding(bp, bp, bp, bp);
+                  GradientDrawable bubbleBg = new GradientDrawable();
+                  bubbleBg.setColor(night ? 0xFF303A47 : 0xFFFFFFFF);
+                  bubbleBg.setCornerRadius(0);
+                  bubbleBg.setStroke(Math.max(1, (int) d), night ? 0xFF536174 : 0xFFD5DDE6);
+                  bubble.setBackground(bubbleBg);
+                  TextView body = text(ctx, bodyText.isEmpty() ? "缓存脚本尚未提供可显示的回传正文。" : bodyText,
+                          12, bodyText.isEmpty() ? MUTED : FG, false);
+                  body.setTextIsSelectable(true);
+                  body.setOnClickListener(v -> {});
+                  MaxHeightScrollView scroll = new MaxHeightScrollView(ctx, (int) (230 * d));
+                  scroll.addView(body, new ViewGroup.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                  scroll.setOnClickListener(v -> {});
+                  bubble.addView(scroll, new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                  card.addView(bubble, lp(0, 0, 0, 0));
+                  LinearLayout buttons = new LinearLayout(ctx);
+                  buttons.setOrientation(LinearLayout.HORIZONTAL);
+                  buttons.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+                  TextView close = text(ctx, "关闭", 14, MUTED, false);
+                  close.setPadding((int) (13 * d), (int) (9 * d), (int) (13 * d), (int) (9 * d));
+                  GradientDrawable closeBg = new GradientDrawable();
+                  closeBg.setColor(night ? 0xFF3A4655 : 0xFFE8EDF2);
+                  closeBg.setCornerRadius(0);
+                  close.setBackground(closeBg);
+                  close.setOnClickListener(v -> onClose.run());
+                  buttons.addView(close);
                   LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                           ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                   blp.topMargin = (int) (4 * d);
@@ -1596,6 +1684,35 @@ jobs:
                   return sb.toString();
               }
 
+              /** 读取缓存脚本的正文回传接口，并在原悬浮卡片窗口内展开。 */
+              private void showReplayDetails() {
+                  if (popupRoot == null || !(popupRoot instanceof FrameLayout)) return;
+                  WebView web = snapshotSource();
+                  if (web == null) return;
+                  web.evaluateJavascript(
+                          "(function(){try{return window.__ovoGetFilteredCache?window.__ovoGetFilteredCache():null}catch(e){return null}})()",
+                          new ValueCallback<String>() {
+                              @Override
+                              public void onReceiveValue(String value) {
+                                  JSONObject cache = null;
+                                  try {
+                                      if (value != null && !"null".equals(value)) cache = new JSONObject(value);
+                                  } catch (Exception ignored) {}
+                                  if (popupRoot == null || !(popupRoot instanceof FrameLayout)) return;
+                                  FrameLayout container = (FrameLayout) popupRoot;
+                                  View detail = StatusCard.buildReplayDetail(OverlayService.this, cache,
+                                          new Runnable() {
+                                              @Override
+                                              public void run() { hidePopup(); }
+                                          });
+                                  container.removeAllViews();
+                                  container.addView(detail, new FrameLayout.LayoutParams(
+                                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                                  container.setOnClickListener(v -> hidePopup());
+                              }
+                          });
+              }
+
               /** 点“报错”后，报错详情整体接管原状态卡：同一窗口、同一位置、同一套排版，点空白处关闭。 */
               private void showErrorDetails(JSONObject snap) {
                   if (popupRoot == null || cardWindowLp == null || wm == null) return;
@@ -1656,6 +1773,10 @@ jobs:
                           new Runnable() {
                               @Override
                               public void run() { showErrorDetails(snap); }
+                          },
+                          new Runnable() {
+                              @Override
+                              public void run() { showReplayDetails(); }
                           });
                   // 保留唯一的窗口根容器；切换详情时只替换内部内容，避免 WindowManager remove/add 造成闪回。
                   FrameLayout popupContainer = new FrameLayout(this);
