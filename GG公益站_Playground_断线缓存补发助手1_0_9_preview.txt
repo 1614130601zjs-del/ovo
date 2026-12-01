@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GG公益站 Playground 断线缓存补发助手
 // @namespace    pg-cache-companion
-// @version      1.0.13
+// @version      1.0.14
 // @description  配合 GG公益站 Playground Executor 使用：缓存完整原始响应体，IndexedDB 持久化，按请求模型匹配补发；文本解析仅用于查看和复制，支持分段复制长回复。
 // @match        https://aistudio.google.com/*
 // @run-at       document-start
@@ -152,7 +152,7 @@
         collapsed: false,
         segSize: SEG_SIZE_DEFAULT, // 分段复制每段字数
         // 精简输出：复制/查看时去掉思考块、草稿注释等，只留正文
-        filter: { enabled: true, thinking: true, comments: true, imgthink: true, imgtags: false, custom: false, customTags: "" },
+        filter: { enabled: true, thinking: true, comments: true, imgthink: true, imgtags: false, custom: false, customTags: "", customThinkingTag: "" },
         wsConnected: false,
         replayPending: null,
         cacheLoading: true,
@@ -273,6 +273,7 @@
                     if (typeof state.filter[k] === "boolean" && typeof f[k] === "boolean") state.filter[k] = f[k];
                 }
                 if (typeof f.customTags === "string") state.filter.customTags = f.customTags;
+                if (typeof f.customThinkingTag === "string") state.filter.customThinkingTag = f.customThinkingTag;
             }
         } catch (_) {}
         try {
@@ -538,6 +539,21 @@
         return t;
     }
 
+    // 自定义思维链标签沿用 prelude 的兜底原则：以真实 <content> 为边界补闭合，忽略中途伪闭合。
+    function repairCustomThinkingBoundary(text, tagName) {
+        let t = String(text);
+        const name = String(tagName || "").trim().replace(/^<\/?|\/?>(?:$)/g, "").trim();
+        if (!/^[\w:-]+$/.test(name)) return t;
+        const openerStart = findOpeningTagOutsideCode(t, name, 0);
+        if (openerStart < 0) return t;
+        const openerEnd = t.indexOf(">", openerStart);
+        if (openerEnd < 0) return t;
+        const contentStart = findOpeningTagOutsideCode(t, "content", openerEnd + 1);
+        if (contentStart < 0) return t;
+        // 即使思维链中出现了伪闭合，也强制在真实正文前补上闭合标签。
+        t = t.slice(0, contentStart) + "</" + name + ">\n" + t.slice(contentStart);
+        return t;
+    }
     // 去掉成对标签块；遇到没闭合的开标签（断线或模型漏写）时做兜底：
     // 思维链一般在 <content> 之前，所以若后面还有真正的 <content>，只剪到 <content> 为止，保住正文；
     // 若后面没有 <content>，说明是断线残留，剪到末尾。
@@ -577,6 +593,21 @@
             t = stripTagBlocks(t, "thinking");
             t = stripTagBlocks(t, "blend");
             t = stripTagBlocks(t, "electric");
+            // 自定义标签复用真实 content 边界兜底，避免内部伪闭合标签提前截断思维链。
+            if (f.customThinkingTag) {
+                const name = String(f.customThinkingTag).trim().replace(/^<\/?|\/?>(?:$)/g, "").trim();
+                if (/^[\w:-]+$/.test(name)) {
+                    t = repairCustomThinkingBoundary(t, name);
+                    const openerStart = findOpeningTagOutsideCode(t, name, 0);
+                    if (openerStart >= 0) {
+                        const openerEnd = t.indexOf(">", openerStart);
+                        if (openerEnd >= 0) {
+                            const realContentStart = findOpeningTagOutsideCode(t, "content", openerEnd + 1);
+                            if (realContentStart >= 0) t = t.slice(realContentStart);
+                        }
+                    }
+                }
+            }
         }
         if (f.imgthink) t = stripTagBlocks(t, "imgthink");
         if (f.comments) {
@@ -749,11 +780,25 @@
             if (state.filter.custom) refilter();
         });
         filterBox.append(customTagsInput);
+        const customThinkingLabel = document.createElement("label");
+        customThinkingLabel.textContent = "自定义思维链标签（兜底）";
+        customThinkingLabel.style.cssText = "display:block;margin-top:8px;font-size:12px;color:var(--muted)";
+        const customThinkingInput = document.createElement("textarea");
+        customThinkingInput.placeholder = "输入思维链开标签，例如：reasoning 或 <reasoning>";
+        customThinkingInput.value = state.filter.customThinkingTag || "";
+        customThinkingInput.style.cssText = "width:100%;min-height:44px;resize:vertical;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px;font:inherit";
+        customThinkingInput.addEventListener("input", () => {
+            state.filter.customThinkingTag = customThinkingInput.value;
+            saveFilter();
+            if (state.filter.enabled && state.filter.thinking) refilter();
+        });
+        filterBox.append(customThinkingLabel, customThinkingInput);
         function syncFilterEnabled() {
             for (const [k, box] of Object.entries(filterChecks)) {
                 if (k !== "enabled") box.disabled = !state.filter.enabled;
             }
             customTagsInput.disabled = !state.filter.enabled || !state.filter.custom;
+            customThinkingInput.disabled = !state.filter.enabled || !state.filter.thinking;
         }
 
         // 每段字数设置
