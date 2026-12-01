@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GG公益站 Playground 断线缓存补发助手
 // @namespace    pg-cache-companion
-// @version      1.0.15
+// @version      1.0.16
 // @description  配合 GG公益站 Playground Executor 使用：缓存完整原始响应体，IndexedDB 持久化，按请求模型匹配补发；文本解析仅用于查看和复制，支持分段复制长回复。
 // @match        https://aistudio.google.com/*
 // @run-at       document-start
@@ -539,21 +539,6 @@
         return t;
     }
 
-    // 自定义思维链标签沿用 prelude 的兜底原则：以真实 <content> 为边界补闭合，忽略中途伪闭合。
-    function repairCustomThinkingBoundary(text, tagName) {
-        let t = String(text);
-        const name = String(tagName || "").trim().replace(/^<\/?|\/?>(?:$)/g, "").trim();
-        if (!/^[\w:-]+$/.test(name)) return t;
-        const openerStart = findOpeningTagOutsideCode(t, name, 0);
-        if (openerStart < 0) return t;
-        const openerEnd = t.indexOf(">", openerStart);
-        if (openerEnd < 0) return t;
-        const contentStart = findOpeningTagOutsideCode(t, "content", openerEnd + 1);
-        if (contentStart < 0) return t;
-        // 即使思维链中出现了伪闭合，也强制在真实正文前补上闭合标签。
-        t = t.slice(0, contentStart) + "</" + name + ">\n" + t.slice(contentStart);
-        return t;
-    }
     // 去掉成对标签块；遇到没闭合的开标签（断线或模型漏写）时做兜底：
     // 思维链一般在 <content> 之前，所以若后面还有真正的 <content>，只剪到 <content> 为止，保住正文；
     // 若后面没有 <content>，说明是断线残留，剪到末尾。
@@ -594,20 +579,10 @@
             t = stripTagBlocks(t, "blend");
             t = stripTagBlocks(t, "electric");
             t = stripTagBlocks(t, "rainchain");
-            // 自定义标签复用真实 content 边界兜底，避免内部伪闭合标签提前截断思维链。
+            // 自定义思维链作为独立并列检测项，复用与 blend/electric 相同的标签块过滤及未闭合兜底。
             if (f.customThinkingTag) {
                 const name = String(f.customThinkingTag).trim().replace(/^<\/?|\/?>(?:$)/g, "").trim();
-                if (/^[\w:-]+$/.test(name)) {
-                    t = repairCustomThinkingBoundary(t, name);
-                    const openerStart = findOpeningTagOutsideCode(t, name, 0);
-                    if (openerStart >= 0) {
-                        const openerEnd = t.indexOf(">", openerStart);
-                        if (openerEnd >= 0) {
-                            const realContentStart = findOpeningTagOutsideCode(t, "content", openerEnd + 1);
-                            if (realContentStart >= 0) t = t.slice(realContentStart);
-                        }
-                    }
-                }
+                if (/^[\w:-]+$/.test(name)) t = stripTagBlocks(t, name);
             }
         }
         if (f.imgthink) t = stripTagBlocks(t, "imgthink");
