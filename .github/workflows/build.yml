@@ -1440,66 +1440,105 @@ jobs:
                   return sb.toString();
               }
 
-              /** 失败详情浮层：使用独立 overlay window，避免 Service context 的 AlertDialog 窗口 token 导致崩溃。 */
+              /** 报错详情接管原状态卡：沿用相同窗口位置/宽度/视觉，点击卡片空白关闭。 */
               private void showErrorDetails(JSONObject snap) {
+                  if (popupRoot == null || cardWindowLp == null || wm == null) return;
                   JSONObject last = snap != null ? snap.optJSONObject("last") : null;
                   String error = last != null ? last.optString("message", "") : "";
-                  if (error == null || error.trim().isEmpty()) error = "GG 本体没有提供具体错误信息。";
+                  if (error == null || error.trim().isEmpty()) error = "原始记录未提供具体错误内容。";
+                  String code = "";
+                  java.util.regex.Matcher matcher = java.util.regex.Pattern
+                          .compile("(?<!\\\\d)(502|503|403|429)(?!\\\\d)")
+                          .matcher(error);
+                  if (matcher.find()) code = matcher.group(1);
                   final float d = getResources().getDisplayMetrics().density;
                   boolean night = (getResources().getConfiguration().uiMode
                           & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                           == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-                  LinearLayout panel = new LinearLayout(this);
-                  panel.setOrientation(LinearLayout.VERTICAL);
-                  panel.setPadding((int)(18*d), (int)(16*d), (int)(18*d), (int)(12*d));
-                  android.graphics.drawable.GradientDrawable panelBg = new android.graphics.drawable.GradientDrawable();
-                  panelBg.setColor(night ? 0xFF252D38 : 0xFFF8FAFC);
-                  panelBg.setCornerRadius(12*d);
-                  panelBg.setStroke(Math.max(1,(int)d), night ? 0xFF536174 : 0xFFD5DDE6);
-                  panel.setBackground(panelBg);
+                  final LinearLayout detail = new LinearLayout(this);
+                  detail.setOrientation(LinearLayout.VERTICAL);
+                  detail.setPadding((int)(12*d), (int)(8*d), (int)(12*d), (int)(6*d));
+                  android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                  bg.setColor(night ? 0xFF252D38 : 0xFFF8FAFC);
+                  bg.setCornerRadius(0);
+                  bg.setStroke(Math.max(1,(int)d), night ? 0xFF536174 : 0xFFD5DDE6);
+                  detail.setBackground(bg);
+                  detail.setClickable(true);
+                  if (!code.isEmpty()) {
+                      TextView badge = new TextView(this);
+                      badge.setText(code);
+                      badge.setTextSize(12);
+                      badge.setTypeface(Typeface.DEFAULT_BOLD);
+                      badge.setTextColor(night ? 0xFFFF8585 : 0xFFDC2626);
+                      android.graphics.drawable.GradientDrawable tag = new android.graphics.drawable.GradientDrawable();
+                      tag.setColor(night ? 0xFF542D34 : 0xFFFCE8E8);
+                      tag.setCornerRadius(0);
+                      badge.setBackground(tag);
+                      badge.setPadding((int)(8*d),(int)(4*d),(int)(8*d),(int)(4*d));
+                      detail.addView(badge, new LinearLayout.LayoutParams(
+                              ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                  }
                   TextView title = new TextView(this);
-                  title.setText("错误详情");
-                  title.setTextSize(17);
+                  title.setText("失败详情");
+                  title.setTextSize(14);
                   title.setTypeface(Typeface.DEFAULT_BOLD);
                   title.setTextColor(night ? 0xFFF3F4F6 : 0xFF20242B);
-                  panel.addView(title);
+                  detail.addView(title, new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                   TextView body = new TextView(this);
                   body.setText(error);
-                  body.setTextSize(14);
+                  body.setTextSize(12);
                   body.setTextColor(night ? 0xFFFF8585 : 0xFFDC2626);
                   body.setTextIsSelectable(true);
-                  body.setPadding(0, (int)(12*d), 0, (int)(12*d));
+                  body.setPadding((int)(8*d),(int)(7*d),(int)(8*d),(int)(7*d));
+                  android.graphics.drawable.GradientDrawable bubble = new android.graphics.drawable.GradientDrawable();
+                  bubble.setColor(night ? 0xFF35404E : 0xFFE8EDF2);
+                  bubble.setCornerRadius(0);
+                  body.setBackground(bubble);
                   ScrollView scroll = new ScrollView(this);
+                  scroll.setFillViewport(false);
                   scroll.addView(body);
-                  panel.addView(scroll, new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT, (int)(260*d)));
+                  detail.addView(scroll, new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, (int)(145*d)));
+                  LinearLayout actions = new LinearLayout(this);
+                  actions.setOrientation(LinearLayout.HORIZONTAL);
+                  actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
                   TextView close = new TextView(this);
                   close.setText("关闭");
-                  close.setTextSize(14);
-                  close.setGravity(Gravity.CENTER);
-                  close.setTextColor(night ? 0xFFF3F4F6 : 0xFF20242B);
-                  close.setPadding(0, (int)(10*d), 0, (int)(6*d));
-                  panel.addView(close, new LinearLayout.LayoutParams(
+                  close.setTextSize(13);
+                  close.setTextColor(night ? 0xFFB0B8C4 : 0xFF687383);
+                  close.setPadding((int)(10*d),(int)(7*d),(int)(10*d),(int)(7*d));
+                  close.setBackgroundColor(night ? 0xFF3A4655 : 0xFFE8EDF2);
+                  close.setOnClickListener(v -> hidePopup());
+                  TextView open = new TextView(this);
+                  open.setText("回到 App");
+                  open.setTextSize(13);
+                  open.setTextColor(night ? 0xFF8CB8FF : 0xFF2563EB);
+                  open.setPadding((int)(10*d),(int)(7*d),(int)(10*d),(int)(7*d));
+                  open.setBackgroundColor(night ? 0xFF263F63 : 0xFFE4EDFC);
+                  open.setOnClickListener(v -> openApp());
+                  actions.addView(close);
+                  LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  op.leftMargin = (int)(6*d);
+                  actions.addView(open, op);
+                  detail.addView(actions, new LinearLayout.LayoutParams(
                           ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                  final WindowManager manager = (WindowManager) getSystemService(WINDOW_SERVICE);
-                  final WindowManager.LayoutParams dialogLp = new WindowManager.LayoutParams(
-                          Math.min((int)(340*d), getResources().getDisplayMetrics().widthPixels - (int)(32*d)),
-                          WindowManager.LayoutParams.WRAP_CONTENT,
-                          Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                                  : WindowManager.LayoutParams.TYPE_PHONE,
-                          WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                                  | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
-                          android.graphics.PixelFormat.TRANSLUCENT);
-                  dialogLp.gravity = Gravity.CENTER;
-                  close.setOnClickListener(new View.OnClickListener() {
-                      @Override public void onClick(View v) {
-                          try { manager.removeView(panel); } catch (Exception ignored) {}
-                      }
-                  });
+                  detail.setOnClickListener(v -> hidePopup());
+                  body.setOnClickListener(v -> {});
+                  scroll.setOnClickListener(v -> {});
+                  final View old = popupRoot;
                   try {
-                      manager.addView(panel, dialogLp);
-                  } catch (Exception e) {
-                      android.util.Log.e("OVO", "Error detail overlay failed", e);
+                      wm.removeView(old);
+                      popupRoot = detail;
+                      wm.addView(popupRoot, cardWindowLp);
+                      popupRoot.setOnTouchListener((v, event) -> {
+                          if (event.getAction() == MotionEvent.ACTION_OUTSIDE) { hidePopup(); return true; }
+                          return false;
+                      });
+                  } catch (Exception ex) {
+                      android.util.Log.e("OVO", "Error detail takeover failed", ex);
+                      popupRoot = old;
                   }
               }
 
