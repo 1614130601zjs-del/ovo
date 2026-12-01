@@ -1760,18 +1760,26 @@ jobs:
               }
 
               /**
-               * 离开：先尽量现截一张最新的垫进 Activity 窗口，再收起常驻网页——哪怕手上
-               * 已经有一张缓存的快照也要重截，因为那张可能是几百毫秒前的，这期间页面可能
-               * 已经变了（比如刚好出结果）。重截失败（比如页面正处于不可读状态）才退回用
-               * 缓存那张；两种都没有就只能直接收起，没法垫图。
+               * 离开：手上已经有垫图（后台定期截的，或者上次离开剩下的）就立刻收起真
+               * 网页，不再现截一次去换"更新"的那张——现截一整屏要几十毫秒，顶栏消失
+               * 是系统自己的动画，不等我们，这几十毫秒就会变成"顶栏already没了、
+               * 网页还明晃晃地在"，比不够新鲜更扎眼。新鲜度交给后台定期截图
+               * （scheduleSnapshot）兜底就够了。只有压根还没截过（比如常驻网页刚
+               * 建好，真要离开了）才现截一张，这种情况下才等它画上去（约 2 帧）
+               * 再收网页，避免空白帧。
                */
               private void beginLeaveWithSnapshot() {
                   handler.removeCallbacks(enterSingleWebMode);
                   OverlayService.flushSnapshotIfPending();
-                  Bitmap fresh = OverlayService.captureSharedWeb();
-                  if (fresh != null) applySnapshot(fresh);
                   if (snapshotBitmap != null) {
-                      // 等快照画上去（约 2 帧）再收网页，避免空白帧
+                      handler.removeCallbacks(hideWebAfterSnapshot);
+                      hidePending = false;
+                      OverlayService.notifyMainBackground();
+                      return;
+                  }
+                  Bitmap b = OverlayService.captureSharedWeb();
+                  if (b != null) {
+                      applySnapshot(b);
                       hidePending = true;
                       handler.removeCallbacks(hideWebAfterSnapshot);
                       handler.postDelayed(hideWebAfterSnapshot, 34);
