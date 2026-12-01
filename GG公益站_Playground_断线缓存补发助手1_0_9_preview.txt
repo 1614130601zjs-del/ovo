@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GG公益站 Playground 断线缓存补发助手
 // @namespace    pg-cache-companion
-// @version      1.0.14
+// @version      1.0.15
 // @description  配合 GG公益站 Playground Executor 使用：缓存完整原始响应体，IndexedDB 持久化，按请求模型匹配补发；文本解析仅用于查看和复制，支持分段复制长回复。
 // @match        https://aistudio.google.com/*
 // @run-at       document-start
@@ -593,6 +593,7 @@
             t = stripTagBlocks(t, "thinking");
             t = stripTagBlocks(t, "blend");
             t = stripTagBlocks(t, "electric");
+            t = stripTagBlocks(t, "rainchain");
             // 自定义标签复用真实 content 边界兜底，避免内部伪闭合标签提前截断思维链。
             if (f.customThinkingTag) {
                 const name = String(f.customThinkingTag).trim().replace(/^<\/?|\/?>(?:$)/g, "").trim();
