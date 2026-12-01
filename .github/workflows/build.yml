@@ -346,7 +346,43 @@ jobs:
 
           /** 点悬浮点弹出的状态小卡片（只看，不用跳进 App） */
           public final class StatusCard {
+              private static volatile String replayStage = "";
+              private static volatile TextView replayStatusView;
+
               private StatusCard() {}
+
+              /** 回传阶段只覆盖状态卡最顶部状态行，不影响悬浮球原有状态。 */
+              public static void setReplayStatus(final String stage) {
+                  replayStage = stage == null ? "" : stage;
+                  final TextView view = replayStatusView;
+                  if (view == null) return;
+                  view.post(new Runnable() {
+                      @Override
+                      public void run() {
+                          applyReplayStatus(view, replayStage);
+                      }
+                  });
+              }
+
+              private static void applyReplayStatus(TextView view, String stage) {
+                  if (view == null) return;
+                  if ("ready".equals(stage)) {
+                      view.setText("◉ 准备回传");
+                      view.setTextColor(GREEN);
+                  } else if ("sending".equals(stage)) {
+                      view.setText("◉ 开始回传");
+                      view.setTextColor(BLUE);
+                  } else if ("success".equals(stage)) {
+                      view.setText("✓ 回传成功");
+                      view.setTextColor(GREEN);
+                  } else if ("error".equals(stage)) {
+                      view.setText("✕ 回传失败");
+                      view.setTextColor(RED);
+                  } else if ("idle".equals(stage)) {
+                      view.setText("已取消回传等待");
+                      view.setTextColor(MUTED);
+                  }
+              }
 
               private static int FG = 0xFF18181B;
               private static int MUTED = 0xFF6B6B76;
@@ -664,6 +700,8 @@ jobs:
                       stateText = "未连接";
                   }
                   TextView stateView = text(ctx, stateText, 14, stateColor, true);
+                  replayStatusView = stateView;
+                  if (!replayStage.isEmpty()) applyReplayStatus(stateView, replayStage);
                   card.addView(stateView, lp(0, 0, 0, (int) (4 * d)));
 
                   if (last == null) {
@@ -1113,6 +1151,10 @@ jobs:
                   @JavascriptInterface
                   public void setStatus(String kind, String text) {
                       StatusHub.set(kind, text);
+                  }
+                  @JavascriptInterface
+                  public void setReplayStatus(String stage) {
+                      StatusCard.setReplayStatus(stage);
                   }
               }
 
@@ -2176,6 +2218,10 @@ jobs:
                   @JavascriptInterface
                   public void setStatus(String kind, String text) {
                       StatusHub.set(kind, text);
+                  }
+                  @JavascriptInterface
+                  public void setReplayStatus(String stage) {
+                      StatusCard.setReplayStatus(stage);
                   }
               }
 
