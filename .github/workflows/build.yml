@@ -358,7 +358,7 @@ jobs:
               private static int GRAY_BG = 0xFFEFEFF1;
 
               public static View build(final Context ctx, JSONObject snap, String message,
-                                       final Runnable onOpenApp, final Runnable onClose, final Runnable onCopy) {
+                                       final Runnable onOpenApp, final Runnable onClose, final Runnable onCopy, final Runnable onError) {
                   final float d = ctx.getResources().getDisplayMetrics().density;
                   boolean night = (ctx.getResources().getConfiguration().uiMode
                           & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
@@ -423,9 +423,11 @@ jobs:
 
                   // 只有真有"最新一条记录"摆在那儿时才给复制按钮，没内容复制没意义。
                   boolean hasLast = message == null && snap != null && snap.has("last") && !snap.isNull("last");
+                  JSONObject lastForButton = hasLast ? snap.optJSONObject("last") : null;
+                  final boolean lastIsError = lastForButton != null && "error".equals(lastForButton.optString("result"));
                   TextView copy = null;
                   if (hasLast) {
-                      copy = text(ctx, "复制", 14, FG, false);
+                      copy = text(ctx, lastIsError ? "报错" : "复制", 14, lastIsError ? RED : FG, false);
                       copy.setPadding((int) (13 * d), (int) (9 * d), (int) (13 * d), (int) (9 * d));
                       GradientDrawable copyBg = new GradientDrawable();
                       copyBg.setColor(night ? 0xFF3A4655 : 0xFFE8EDF2);
@@ -433,7 +435,7 @@ jobs:
                       copy.setBackground(copyBg);
                       copy.setOnClickListener(new View.OnClickListener() {
                           @Override
-                          public void onClick(View v) { onCopy.run(); }
+                          public void onClick(View v) { if (lastIsError) onError.run(); else onCopy.run(); }
                       });
                   }
 
@@ -1438,6 +1440,41 @@ jobs:
               }
 
               @SuppressWarnings("deprecation")
+              /** 失败详情弹窗：显示 GG 捕获的错误 message，内容可选中，长文本可滚动。 */
+              private void showErrorDetails(JSONObject snap) {
+                  JSONObject last = snap != null ? snap.optJSONObject("last") : null;
+                  String error = last != null ? last.optString("message", "") : "";
+                  if (error == null || error.trim().isEmpty()) error = "GG 本体没有提供具体错误信息。";
+                  boolean night = (getResources().getConfiguration().uiMode
+                          & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                          == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+                  final float d = getResources().getDisplayMetrics().density;
+                  LinearLayout content = new LinearLayout(this);
+                  content.setOrientation(LinearLayout.VERTICAL);
+                  content.setPadding((int)(18*d), (int)(14*d), (int)(18*d), (int)(12*d));
+                  TextView title = new TextView(this);
+                  title.setText("错误详情");
+                  title.setTextSize(17);
+                  title.setTypeface(Typeface.DEFAULT_BOLD);
+                  title.setTextColor(night ? 0xFFF3F4F6 : 0xFF20242B);
+                  content.addView(title);
+                  TextView body = new TextView(this);
+                  body.setText(error);
+                  body.setTextSize(14);
+                  body.setTextColor(night ? 0xFFFF8585 : 0xFFDC2626);
+                  body.setTextIsSelectable(true);
+                  body.setPadding(0, (int)(10*d), 0, (int)(10*d));
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.addView(body);
+                  content.addView(scroll, new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, (int)(260*d)));
+                  android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                          .setView(content)
+                          .setPositiveButton("关闭", null)
+                          .create();
+                  dialog.show();
+              }
+
               private void showCard(JSONObject snap, String message) {
                   if (popupRoot != null || wm == null || ball == null || lp == null) return;
                   final DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -1463,6 +1500,10 @@ jobs:
                                   copySnapshotToClipboard(snap);
                                   hidePopup();
                               }
+                          },
+                          new Runnable() {
+                              @Override
+                              public void run() { showErrorDetails(snap); }
                           });
 
                   int type = Build.VERSION.SDK_INT >= 26
