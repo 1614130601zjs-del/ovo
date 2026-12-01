@@ -1440,40 +1440,67 @@ jobs:
                   return sb.toString();
               }
 
-              @SuppressWarnings("deprecation")
-              /** 失败详情弹窗：显示 GG 捕获的错误 message，内容可选中，长文本可滚动。 */
+              /** 失败详情浮层：使用独立 overlay window，避免 Service context 的 AlertDialog 窗口 token 导致崩溃。 */
               private void showErrorDetails(JSONObject snap) {
                   JSONObject last = snap != null ? snap.optJSONObject("last") : null;
                   String error = last != null ? last.optString("message", "") : "";
                   if (error == null || error.trim().isEmpty()) error = "GG 本体没有提供具体错误信息。";
+                  final float d = getResources().getDisplayMetrics().density;
                   boolean night = (getResources().getConfiguration().uiMode
                           & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                           == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-                  final float d = getResources().getDisplayMetrics().density;
-                  LinearLayout content = new LinearLayout(this);
-                  content.setOrientation(LinearLayout.VERTICAL);
-                  content.setPadding((int)(18*d), (int)(14*d), (int)(18*d), (int)(12*d));
+                  LinearLayout panel = new LinearLayout(this);
+                  panel.setOrientation(LinearLayout.VERTICAL);
+                  panel.setPadding((int)(18*d), (int)(16*d), (int)(18*d), (int)(12*d));
+                  android.graphics.drawable.GradientDrawable panelBg = new android.graphics.drawable.GradientDrawable();
+                  panelBg.setColor(night ? 0xFF252D38 : 0xFFF8FAFC);
+                  panelBg.setCornerRadius(12*d);
+                  panelBg.setStroke(Math.max(1,(int)d), night ? 0xFF536174 : 0xFFD5DDE6);
+                  panel.setBackground(panelBg);
                   TextView title = new TextView(this);
                   title.setText("错误详情");
                   title.setTextSize(17);
                   title.setTypeface(Typeface.DEFAULT_BOLD);
                   title.setTextColor(night ? 0xFFF3F4F6 : 0xFF20242B);
-                  content.addView(title);
+                  panel.addView(title);
                   TextView body = new TextView(this);
                   body.setText(error);
                   body.setTextSize(14);
                   body.setTextColor(night ? 0xFFFF8585 : 0xFFDC2626);
                   body.setTextIsSelectable(true);
-                  body.setPadding(0, (int)(10*d), 0, (int)(10*d));
+                  body.setPadding(0, (int)(12*d), 0, (int)(12*d));
                   ScrollView scroll = new ScrollView(this);
                   scroll.addView(body);
-                  content.addView(scroll, new LinearLayout.LayoutParams(
+                  panel.addView(scroll, new LinearLayout.LayoutParams(
                           ViewGroup.LayoutParams.MATCH_PARENT, (int)(260*d)));
-                  android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
-                          .setView(content)
-                          .setPositiveButton("关闭", null)
-                          .create();
-                  dialog.show();
+                  TextView close = new TextView(this);
+                  close.setText("关闭");
+                  close.setTextSize(14);
+                  close.setGravity(Gravity.CENTER);
+                  close.setTextColor(night ? 0xFFF3F4F6 : 0xFF20242B);
+                  close.setPadding(0, (int)(10*d), 0, (int)(6*d));
+                  panel.addView(close, new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                  final WindowManager manager = (WindowManager) getSystemService(WINDOW_SERVICE);
+                  final WindowManager.LayoutParams dialogLp = new WindowManager.LayoutParams(
+                          Math.min((int)(340*d), getResources().getDisplayMetrics().widthPixels - (int)(32*d)),
+                          WindowManager.LayoutParams.WRAP_CONTENT,
+                          Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                                  : WindowManager.LayoutParams.TYPE_PHONE,
+                          WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                                  | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                          android.graphics.PixelFormat.TRANSLUCENT);
+                  dialogLp.gravity = Gravity.CENTER;
+                  close.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) {
+                          try { manager.removeView(panel); } catch (Exception ignored) {}
+                      }
+                  });
+                  try {
+                      manager.addView(panel, dialogLp);
+                  } catch (Exception e) {
+                      android.util.Log.e("OVO", "Error detail overlay failed", e);
+                  }
               }
 
               private void showCard(JSONObject snap, String message) {
