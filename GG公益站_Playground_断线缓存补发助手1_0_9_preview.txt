@@ -1181,10 +1181,19 @@
         return true;
     }
 
+    function reportOVOReplayStatus(stage) {
+        try {
+            if (W.PgBridge && typeof W.PgBridge.setReplayStatus === "function") {
+                W.PgBridge.setReplayStatus(String(stage || ""));
+            }
+        } catch (_) {}
+    }
+
     async function replayToServer(ws, origSend, requestId, stream) {
         const cache = state.replayCache;
         if (!cache || !cache.body) return;
         setNotice(`⚡ 正在回传缓存（${fmtBytes(cache.body.length)}）…`, "info");
+        reportOVOReplayStatus("sending");
         updateUI();
         const canUseFrames = state.preferFrames && Array.isArray(cache.frames) && cache.frames.length > 0 &&
             (cache.kind === "stream") === !!stream;
@@ -1222,9 +1231,11 @@
             pendingRequests.delete(requestId);
             diagLog("↑ 回传完成，等待服务端后续消息");
             setNotice(`✅ 已回传缓存（${fmtBytes(cache.body.length)}，${canUseFrames ? "按原帧" : "按原始体"}），开关已自动关闭`, "ok");
+            reportOVOReplayStatus("success");
         } catch (err) {
             diagLog("↑ 回传失败：" + ((err && err.message) || err));
             setNotice(`❌ 回传失败：${(err && err.message) || err}（缓存已保留，可重试）`, "err");
+            reportOVOReplayStatus("error");
         }
         updateUI();
     }
@@ -1878,8 +1889,10 @@
             state.replayArmed = !state.replayArmed;
             if (state.replayArmed) {
                 setNotice("⚡ OVO 状态卡已开启等待：酒馆下一次请求将自动回传最新缓存", "info");
+                reportOVOReplayStatus("ready");
             } else {
                 setNotice("已从 OVO 状态卡取消补发等待", "info");
+                reportOVOReplayStatus("idle");
             }
             updateUI();
             return { ok: true, armed: state.replayArmed };
