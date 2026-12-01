@@ -1351,21 +1351,55 @@ jobs:
               }
 
               /**
-               * 把卡片上那条最新记录的信息拼成文字复制到剪贴板——注意：这里能拿到的只有
-               * 模型名、成功/失败、时间、耗时、token 数这些元数据，油猴脚本本身就没有保留
-               * AI 实际回复的正文（看了一下上游脚本：流式/非流拿到的回复文本都只用来渲染，
-               * 没有存进 activity 对象），所以没法复制"回复内容"本身，只能复制这条记录的
-               * 摘要信息。
+               * 点卡片上的「复制」：优先问"断线缓存补发助手"那个脚本要已经按它的过滤设置
+               * 精简过的正文（它通过 window.__ovoGetFilteredCache 暴露），真能拿到正文就
+               * 直接复制正文；没装那个脚本、或者它还没缓存过东西，才退回复制这条记录的
+               * 元信息摘要（模型/成功失败/时间/耗时/token 数——执行器脚本本身不保留回复
+               * 正文，这个兜底只能做到这个程度）。
                */
-              private void copySnapshotToClipboard(JSONObject snap) {
+              private void copySnapshotToClipboard(final JSONObject snap) {
+                  WebView web = snapshotSource();
+                  if (web == null) {
+                      copyMetadataFallback(snap);
+                      return;
+                  }
+                  web.evaluateJavascript(
+                          "(function(){try{return window.__ovoGetFilteredCache?window.__ovoGetFilteredCache():null}catch(e){return null}})()",
+                          new ValueCallback<String>() {
+                              @Override
+                              public void onReceiveValue(String value) {
+                                  JSONObject cache = null;
+                                  try {
+                                      if (value != null && !"null".equals(value)) cache = new JSONObject(value);
+                                  } catch (Exception ignored) {
+                                  }
+                                  String text = cache != null ? cache.optString("text", "") : "";
+                                  if (cache == null || text.isEmpty()) {
+                                      copyMetadataFallback(snap);
+                                      return;
+                                  }
+                                  boolean filtered = cache.optBoolean("filtered", false);
+                                  int rawLength = cache.optInt("rawLength", text.length());
+                                  String note = filtered
+                                          ? ("已复制正文（已精简，" + rawLength + " → " + text.length() + " 字）")
+                                          : ("已复制正文（" + text.length() + " 字）");
+                                  copyTextToClipboard(text, note);
+                              }
+                          });
+              }
+
+              private void copyMetadataFallback(JSONObject snap) {
                   if (snap == null) return;
                   JSONObject last = snap.optJSONObject("last");
                   if (last == null) return;
-                  String text = formatLastForCopy(last);
+                  copyTextToClipboard(formatLastForCopy(last), "已复制最新记录（未拿到正文缓存，只有摘要信息）");
+              }
+
+              private void copyTextToClipboard(String text, String toastMessage) {
                   try {
                       ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                      if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("OVO 最新记录", text));
-                      Toast.makeText(this, "已复制最新记录", Toast.LENGTH_SHORT).show();
+                      if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("OVO", text));
+                      Toast.makeText(this, toastMessage, Toast.LENGTH_SHORT).show();
                   } catch (Exception ignored) {
                   }
               }

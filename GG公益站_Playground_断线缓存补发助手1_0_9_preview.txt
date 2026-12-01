@@ -1853,6 +1853,21 @@
         W.navigation?.addEventListener("currententrychange", syncVisibility);
     }
 
+    // ==================== OVO 悬浮球桥接 ====================
+    // 把"已精简正文"暴露给悬浮点那边直接取用，不用先回到 App 点"复制全部"。
+    // 只返回数据，真正写入系统剪贴板的动作交给 Android 原生那边做——
+    // evaluateJavascript 这种注入调用不算页面内的用户手势，这里如果自己调
+    // navigator.clipboard.writeText 大概率会被浏览器以"无用户激活"拒绝。
+    W.__ovoGetFilteredCache = function () {
+        try {
+            const r = getOutputText();
+            if (!r) return null;
+            return { text: r.text, parsed: !!r.parsed, filtered: !!r.filtered, rawLength: r.rawLength || 0 };
+        } catch (e) {
+            return null;
+        }
+    };
+
     // ==================== 启动 ====================
 
     void loadPersistedState();
