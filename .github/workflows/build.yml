@@ -1459,7 +1459,10 @@ jobs:
                           },
                           new Runnable() {
                               @Override
-                              public void run() { copySnapshotToClipboard(snap); }
+                              public void run() {
+                                  copySnapshotToClipboard(snap);
+                                  hidePopup();
+                              }
                           });
 
                   int type = Build.VERSION.SDK_INT >= 26
