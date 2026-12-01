@@ -1612,7 +1612,7 @@ jobs:
                   return sb.toString();
               }
 
-              /** 状态卡快捷回传：直接触发缓存脚本原有按钮，不复制回传逻辑。 */
+              /** 状态卡快捷回传：通过缓存脚本专用桥接接口切换等待状态，不依赖模拟点击页面按钮。 */
               private void triggerReplay() {
                   WebView web = snapshotSource();
                   if (web == null) {
@@ -1620,15 +1620,28 @@ jobs:
                       return;
                   }
                   web.evaluateJavascript(
-                          "(function(){try{var h=document.getElementById('pg-cache-companion-host');" +
-                          "var r=h&&h.shadowRoot;var b=r&&r.querySelector('button.btn:not(.sm)');" +
-                          "if(!b||b.disabled)return false;b.click();return true;}catch(e){return false;}})()",
+                          "(function(){try{return window.__ovoToggleReplayFromOVO" +
+                          "?window.__ovoToggleReplayFromOVO():{ok:false,reason:'script'}}catch(e){return {ok:false,reason:'error'}}})()",
                           new ValueCallback<String>() {
                               @Override
                               public void onReceiveValue(String value) {
-                                  if (!"true".equals(value)) {
+                                  try {
+                                      JSONObject result = value == null ? null : new JSONObject(value);
+                                      if (result == null || !result.optBoolean("ok")) {
+                                          String reason = result == null ? "" : result.optString("reason", "");
+                                          String msg = "缓存尚未准备好，暂时无法回传";
+                                          if ("script".equals(reason)) msg = "缓存脚本尚未加载";
+                                          Toast.makeText(OverlayService.this, msg, Toast.LENGTH_SHORT).show();
+                                          return;
+                                      }
+                                      boolean armed = result.optBoolean("armed");
                                       Toast.makeText(OverlayService.this,
-                                              "缓存脚本暂无可用缓存，或尚未加载", Toast.LENGTH_SHORT).show();
+                                              armed ? "已开启等待：酒馆下一次请求将自动回传最新缓存"
+                                                    : "已取消等待补发",
+                                              Toast.LENGTH_SHORT).show();
+                                  } catch (Exception ex) {
+                                      Toast.makeText(OverlayService.this,
+                                              "读取缓存状态失败，请稍后重试", Toast.LENGTH_SHORT).show();
                                   }
                               }
                           });
