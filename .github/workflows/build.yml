@@ -484,78 +484,6 @@ jobs:
                   return card;
               }
 
-              /** 缓存脚本回传正文详情，沿用状态卡外壳并支持长文本滚动。 */
-              public static View buildReplayDetail(final Context ctx, JSONObject cache, final Runnable onClose) {
-                  final float d = ctx.getResources().getDisplayMetrics().density;
-                  boolean night = (ctx.getResources().getConfiguration().uiMode
-                          & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
-                          == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-                  FG = night ? 0xFFF3F4F6 : 0xFF20242B;
-                  MUTED = night ? 0xFFB0B8C4 : 0xFF687383;
-                  BLUE = night ? 0xFF8CB8FF : 0xFF2563EB;
-                  LinearLayout card = new LinearLayout(ctx);
-                  card.setOrientation(LinearLayout.VERTICAL);
-                  int pad = (int) (16 * d);
-                  card.setPadding(pad, (int) (9 * d), pad, (int) (5 * d));
-                  GradientDrawable bg = new GradientDrawable();
-                  bg.setColor(night ? 0xFF252D38 : 0xFFF8FAFC);
-                  bg.setCornerRadius(0);
-                  bg.setStroke(Math.max(1, (int) d), night ? 0xFF536174 : 0xFFD5DDE6);
-                  card.setBackground(bg);
-                  card.setElevation(12 * d);
-                  card.setClipToOutline(true);
-                  card.setClickable(true);
-                  card.setOnClickListener(v -> onClose.run());
-                  LinearLayout head = row(ctx);
-                  head.addView(pill(ctx, "缓存回传", BLUE, night ? 0xFF263F63 : 0xFFE4EDFC, d));
-                  card.addView(head, lp(0, 0, 0, (int) (6 * d)));
-                  String bodyText = cache != null ? cache.optString("text", "") : "";
-                  boolean parsed = cache != null && cache.optBoolean("parsed", false);
-                  boolean filtered = cache != null && cache.optBoolean("filtered", false);
-                  int rawLength = cache != null ? cache.optInt("rawLength", bodyText.length()) : 0;
-                  String meta = bodyText.isEmpty() ? "当前没有可用的缓存回传内容"
-                          : (parsed ? "已识别正文" : "原始缓存") +
-                            (filtered ? " · 已精简 " + rawLength + " → " + bodyText.length() + " 字"
-                                      : " · " + bodyText.length() + " 字");
-                  card.addView(text(ctx, meta, 11, MUTED, false), lp(0, 0, 0, (int) (6 * d)));
-                  LinearLayout bubble = new LinearLayout(ctx);
-                  bubble.setOrientation(LinearLayout.VERTICAL);
-                  int bp = (int) (8 * d);
-                  bubble.setPadding(bp, bp, bp, bp);
-                  GradientDrawable bubbleBg = new GradientDrawable();
-                  bubbleBg.setColor(night ? 0xFF303A47 : 0xFFFFFFFF);
-                  bubbleBg.setCornerRadius(0);
-                  bubbleBg.setStroke(Math.max(1, (int) d), night ? 0xFF536174 : 0xFFD5DDE6);
-                  bubble.setBackground(bubbleBg);
-                  TextView body = text(ctx, bodyText.isEmpty() ? "缓存脚本尚未提供可显示的回传正文。" : bodyText,
-                          12, bodyText.isEmpty() ? MUTED : FG, false);
-                  body.setTextIsSelectable(true);
-                  body.setOnClickListener(v -> {});
-                  MaxHeightScrollView scroll = new MaxHeightScrollView(ctx, (int) (230 * d));
-                  scroll.addView(body, new ViewGroup.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                  scroll.setOnClickListener(v -> {});
-                  bubble.addView(scroll, new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                  card.addView(bubble, lp(0, 0, 0, 0));
-                  LinearLayout buttons = new LinearLayout(ctx);
-                  buttons.setOrientation(LinearLayout.HORIZONTAL);
-                  buttons.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-                  TextView close = text(ctx, "关闭", 14, MUTED, false);
-                  close.setPadding((int) (13 * d), (int) (9 * d), (int) (13 * d), (int) (9 * d));
-                  GradientDrawable closeBg = new GradientDrawable();
-                  closeBg.setColor(night ? 0xFF3A4655 : 0xFFE8EDF2);
-                  closeBg.setCornerRadius(0);
-                  close.setBackground(closeBg);
-                  close.setOnClickListener(v -> onClose.run());
-                  buttons.addView(close);
-                  LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                  blp.topMargin = (int) (4 * d);
-                  card.addView(buttons, blp);
-                  return card;
-              }
-
               /** 点“报错”后接管小卡片的报错详情：整体沿用小卡片同一套外壳、配色、小便签、气泡和按钮 */
               public static View buildErrorDetail(final Context ctx, JSONObject snap,
                                                   final Runnable onOpenApp, final Runnable onClose) {
@@ -1684,31 +1612,24 @@ jobs:
                   return sb.toString();
               }
 
-              /** 读取缓存脚本的正文回传接口，并在原悬浮卡片窗口内展开。 */
-              private void showReplayDetails() {
-                  if (popupRoot == null || !(popupRoot instanceof FrameLayout)) return;
+              /** 状态卡快捷回传：直接触发缓存脚本原有按钮，不复制回传逻辑。 */
+              private void triggerReplay() {
                   WebView web = snapshotSource();
-                  if (web == null) return;
+                  if (web == null) {
+                      Toast.makeText(this, "网页没有在运行，无法回传", Toast.LENGTH_SHORT).show();
+                      return;
+                  }
                   web.evaluateJavascript(
-                          "(function(){try{return window.__ovoGetFilteredCache?window.__ovoGetFilteredCache():null}catch(e){return null}})()",
+                          "(function(){try{var h=document.getElementById('pg-cache-companion-host');" +
+                          "var r=h&&h.shadowRoot;var b=r&&r.querySelector('button.btn:not(.sm)');" +
+                          "if(!b||b.disabled)return false;b.click();return true;}catch(e){return false;}})()",
                           new ValueCallback<String>() {
                               @Override
                               public void onReceiveValue(String value) {
-                                  JSONObject cache = null;
-                                  try {
-                                      if (value != null && !"null".equals(value)) cache = new JSONObject(value);
-                                  } catch (Exception ignored) {}
-                                  if (popupRoot == null || !(popupRoot instanceof FrameLayout)) return;
-                                  FrameLayout container = (FrameLayout) popupRoot;
-                                  View detail = StatusCard.buildReplayDetail(OverlayService.this, cache,
-                                          new Runnable() {
-                                              @Override
-                                              public void run() { hidePopup(); }
-                                          });
-                                  container.removeAllViews();
-                                  container.addView(detail, new FrameLayout.LayoutParams(
-                                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                                  container.setOnClickListener(v -> hidePopup());
+                                  if (!"true".equals(value)) {
+                                      Toast.makeText(OverlayService.this,
+                                              "缓存脚本暂无可用缓存，或尚未加载", Toast.LENGTH_SHORT).show();
+                                  }
                               }
                           });
               }
@@ -1776,7 +1697,7 @@ jobs:
                           },
                           new Runnable() {
                               @Override
-                              public void run() { showReplayDetails(); }
+                              public void run() { triggerReplay(); }
                           });
                   // 保留唯一的窗口根容器；切换详情时只替换内部内容，避免 WindowManager remove/add 造成闪回。
                   FrameLayout popupContainer = new FrameLayout(this);
