@@ -1868,6 +1868,26 @@
         }
     };
 
+    // OVO 状态卡专用回传入口：直接切换等待下一次酒馆请求的状态。
+    // 缓存仍由原有 saveReplayCache 自动持续更新；真正回传继续复用 replayToServer。
+    W.__ovoToggleReplayFromOVO = function () {
+        try {
+            if (state.cacheLoading || !state.replayCache) {
+                return { ok: false, reason: state.cacheLoading ? "loading" : "empty" };
+            }
+            state.replayArmed = !state.replayArmed;
+            if (state.replayArmed) {
+                setNotice("⚡ OVO 状态卡已开启等待：酒馆下一次请求将自动回传最新缓存", "info");
+            } else {
+                setNotice("已从 OVO 状态卡取消补发等待", "info");
+            }
+            updateUI();
+            return { ok: true, armed: state.replayArmed };
+        } catch (e) {
+            return { ok: false, reason: "error" };
+        }
+    };
+
     // ==================== 启动 ====================
 
     void loadPersistedState();
