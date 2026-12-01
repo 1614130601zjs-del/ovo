@@ -1476,11 +1476,6 @@ jobs:
                                   | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                           PixelFormat.TRANSLUCENT);
                   cardWindowLp.gravity = Gravity.TOP | Gravity.START;
-                  if (Build.VERSION.SDK_INT >= 31) {
-                      // Android 12+ 支持系统级背景模糊；不支持的设备仍保留半透明磨砂底色。
-                      cardWindowLp.setBlurBehindRadius((int) (24 * d));
-                      cardWindowLp.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
-                  }
                   cardWindowLp.x = cardTargetX + ballSize;
                   cardWindowLp.y = Math.max(0, lp.y - (int) (24 * d));
                   cardPopup = true;
