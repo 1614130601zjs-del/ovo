@@ -657,31 +657,59 @@
         return t;
     }
 
-    // 仅恢复结构化设定块的可读换行，不改写正文、标签属性或原始缓存。
+    // 恢复缓存正文中的可读段落边界；只处理展示/复制文本，不改原始缓存。
     function restoreStructuredLineBreaks(input) {
         let text = String(input ?? "");
-        const open = /<story-record(?:\s[^>]*)?>/i.exec(text);
-        if (!open) return text;
-        const bodyStart = open.index + open[0].length;
-        const closeRe = /<\/story-record\s*>/ig;
-        closeRe.lastIndex = bodyStart;
-        const close = closeRe.exec(text);
-        if (!close) return text;
-
-        let body = text.slice(bodyStart, close.index);
         const protectedParts = [];
         const protect = value => {
             const key = "\u0000OVO_FMT_" + protectedParts.length + "\u0000";
             protectedParts.push(value);
             return key;
         };
-        body = body.replace(/<JSONPatch\b[^>]*>[\s\S]*?<\/JSONPatch\s*>/gi, protect);
-        body = body.replace(/[ \t]*(#{2,3}\s*(?:Phase|Step)\b)/g, "\n\n$1");
-        body = body.replace(/[ \t]*(【确定】)/g, "\n\n$1");
-        body = body.replace(/([。！？；])\s*(?=\d{1,2}[.、]\S)/g, "$1\n");
-        body = body.replace(/\n{3,}/g, "\n\n").replace(/^\s+|\s+$/g, "");
-        body = body.replace(/\u0000OVO_FMT_(\d+)\u0000/g, (_, index) => protectedParts[Number(index)] ?? "");
-        return text.slice(0, bodyStart) + "\n\n" + body + "\n\n" + text.slice(close.index);
+
+        // 代码块、JSONPatch 和 HTML 注释保持原样，避免破坏代码或补丁内容。
+        text = text.replace(/~~~[\s\S]*?~~~/g, protect);
+        text = text.replace(/<JSONPatch\b[^>]*>[\s\S]*?<\/JSONPatch\s*>/gi, protect);
+        text = text.replace(/<!--[\s\S]*?-->/g, protect);
+
+        const formatBody = body => {
+            let value = body.replace(/\r\n?/g, "\n");
+
+            // 只在句末标点后确实存在空格时断行，不按句号强拆连续叙述。
+            value = value.replace(/([。！？!?；])[ \t\u00a0]+(?=\S)/g, "$1\n");
+
+            // 标题、阶段名和编号列表恢复为独立行。
+            value = value.replace(/[ \t]*(#{1,6}\s*(?:Phase|Step)\b)/gi, "\n\n$1");
+            value = value.replace(/[ \t]*(【确定】)/g, "\n\n$1");
+            value = value.replace(/([。！？；])\s*(?=\d{1,2}[.、]\s*\S)/g, "$1\n");
+            value = value.replace(/[ \t]+(?=\d{1,2}[.、]\s*\S)/g, "\n");
+
+            return value.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+        };
+
+        // 优先只格式化 <content> 正文；其他标签属性和外层结构保持不动。
+        const contentRe = /(<content(?:\s[^>]*)?>)([\s\S]*?)(<\/content\s*>)/gi;
+        let hasContent = false;
+        text = text.replace(contentRe, (whole, open, body, close) => {
+            hasContent = true;
+            return open + formatBody(body) + close;
+        });
+
+        if (!hasContent) {
+            const recordRe = /(<story-record(?:\s[^>]*)?>)([\s\S]*?)(<\/story-record\s*>)/gi;
+            let hasRecord = false;
+            text = text.replace(recordRe, (whole, open, body, close) => {
+                hasRecord = true;
+                return open + formatBody(body) + close;
+            });
+            if (!hasRecord) text = formatBody(text);
+        } else {
+            // story-record 与 content 并列时，也恢复其内部结构标题。
+            text = text.replace(/(<story-record(?:\s[^>]*)?>)([\s\S]*?)(<\/story-record\s*>)/gi,
+                (whole, open, body, close) => open + formatBody(body) + close);
+        }
+
+        return text.replace(/\u0000OVO_FMT_(\d+)\u0000/g, (_, index) => protectedParts[Number(index)] ?? "");
     }
 
     function getOutputText() {
@@ -689,6 +717,7 @@
         if (!cache?.body) return null;
         const result = extractCachedText(cache.body);
         const rawLength = result.text.length;
+        // 未解析的原始 JSON 不做排版，避免误改协议数据。
         if (!result.parsed) {
             return Object.assign({}, result, { rawLength, filtered: false });
         }
