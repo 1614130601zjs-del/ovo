@@ -680,7 +680,8 @@
             let value = body.replace(/\r\n?/g, "\n");
 
             // 正文段落以两个全角空格缩进；将其恢复为段落换行。
-            value = value.replace(/　{2,}/g, "\n\n");
+            // 任意空格都视为分隔符，恢复被压平的段落与选项边界。
+            value = value.replace(/[ \\t\\u00a0　]+/g, "\\n");
 
             // 只在句末标点后确实存在空格时断行，不按句号强拆连续叙述。
             value = value.replace(/([。！？!?；])[ \t\u00a0]+(?=\S)/g, "$1\n");
