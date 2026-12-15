@@ -673,8 +673,12 @@
         text = text.replace(/~~~[\s\S]*?~~~/g, protect);
         text = text.replace(/<JSONPatch\b[^>]*>[\s\S]*?<\/JSONPatch\s*>/gi, protect);
         text = text.replace(/<!--[\s\S]*?-->/g, protect);
+        text = text.replace(/<imgthink\b[^>]*>[\s\S]*?<\/imgthink\s*>/gi, protect);
 
         const formatBody = body => {
+
+            // 正文段落以两个全角空格缩进；将其恢复为段落换行。
+            value = value.replace(/　{2,}/g, "\n\n");
             let value = body.replace(/\r\n?/g, "\n");
 
             // 只在句末标点后确实存在空格时断行，不按句号强拆连续叙述。
