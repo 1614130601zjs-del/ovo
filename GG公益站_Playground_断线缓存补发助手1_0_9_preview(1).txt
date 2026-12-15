@@ -668,6 +668,8 @@
         };
 
         // 代码块、JSONPatch 和 HTML 注释保持原样，避免破坏代码或补丁内容。
+        const fence = String.fromCharCode(96).repeat(3);
+        text = text.replace(new RegExp(fence + "[\\s\\S]*?" + fence, "g"), protect);
         text = text.replace(/~~~[\s\S]*?~~~/g, protect);
         text = text.replace(/<JSONPatch\b[^>]*>[\s\S]*?<\/JSONPatch\s*>/gi, protect);
         text = text.replace(/<!--[\s\S]*?-->/g, protect);
