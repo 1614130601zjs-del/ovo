@@ -504,11 +504,41 @@
         return parts.length ? parts.join("") : null;
     }
 
+    // 仅恢复 <content> 前的前置思维链结构，不触碰正文或后续生图思维链。
+    function formatPreludeSegments(text) {
+        let p = String(text || "");
+        if (!p) return p;
+
+        // Phase / Step 标题各自起行；带方括号的 Phase 标题在标题后换行。
+        p = p.replace(/[ \\t]*(?=## Phase(?:【|\\s))/g, "\\n");
+        p = p.replace(/(## Phase【[^】]+】)[ \\t]+/g, "$1\\n");
+        p = p.replace(/[ \\t]*(?=### Step \\d+\\.)/g, "\\n");
+
+        // 无方括号的 Phase 标题：在其后的编号条目或明确内容标记前断行。
+        p = p.replace(/(## Phase[^\\n]*?)([ \\t]+)(?=\\d{1,2}\\.(?=[\\u4e00-\\u9fff【])|\\[情绪快照\\]|绝不)/g, "$1\\n");
+
+        // 快照、行为推断、确定等小标题独立成行。
+        p = p.replace(/[ \\t]*(?=\\[(?:情绪快照|行为推断)\\]|【确定】)/g, "\\n");
+        p = p.replace(/(\\[(?:情绪快照|行为推断)\\]|【确定】)[ \\t]+/g, "$1\\n");
+
+        // 编号条目按中文句末标点 / 冒号切分，限定编号后紧跟中文，避免拆开小数和英文句子。
+        p = p.replace(/(?<=[。；：])[ \\t]*(?=\\d{1,2}\\.(?=[\\u4e00-\\u9fff【]))/g, "\\n");
+        p = p.replace(/([：])[ \\t]*(?=\\d{1,2}\\.(?=[\\u4e00-\\u9fff【]))/g, "$1\\n");
+
+        return p.replace(/\\n{3,}/g, "\\n\\n").trim();
+    }
+
     // 模型常把换行压成空格：正文段落只剩全角缩进，标签全挤在一行。
     // 这里按"正则可渲染"的结构还原；已经有换行的地方不会重复加（可重复执行）。
     function restoreBreaks(text) {
         let t = String(text || "");
         if (!/<content>/.test(t)) return t;
+
+        // 仅格式化 <content> 前的前置思维链；后续内容原样交给既有规则。
+        const preludeContentIndex = t.indexOf("<content>");
+        const preludeHead = t.slice(0, preludeContentIndex);
+        const preludeRest = t.slice(preludeContentIndex);
+        t = formatPreludeSegments(preludeHead) + preludeRest;
 
         // 1. <content> 内：段首缩进（全角双空格）换成空行分段
         t = t.replace(/<content>[\s\u3000]*/, "<content>\n");
