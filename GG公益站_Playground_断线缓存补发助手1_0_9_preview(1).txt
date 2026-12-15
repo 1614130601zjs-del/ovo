@@ -676,9 +676,9 @@
             return key;
         };
         body = body.replace(/<JSONPatch\b[^>]*>[\s\S]*?<\/JSONPatch\s*>/gi, protect);
-        body = body.replace(/[ \t]*(?=#{2,3}\s*(?:Phase|Step)\b)/g, "\n\n");
-        body = body.replace(/[ \t]*(?=【确定】)/g, "\n\n");
-        body = body.replace(/([。！？；])\s+(?=\d{1,2}[.、]\S)/g, "$1\n");
+        body = body.replace(/[ \t]*(#{2,3}\s*(?:Phase|Step)\b)/g, "\n\n$1");
+        body = body.replace(/[ \t]*(【确定】)/g, "\n\n$1");
+        body = body.replace(/([。！？；])\s*(?=\d{1,2}[.、]\S)/g, "$1\n");
         body = body.replace(/\n{3,}/g, "\n\n").replace(/^\s+|\s+$/g, "");
         body = body.replace(/\u0000OVO_FMT_(\d+)\u0000/g, (_, index) => protectedParts[Number(index)] ?? "");
         return text.slice(0, bodyStart) + "\n\n" + body + "\n\n" + text.slice(close.index);
