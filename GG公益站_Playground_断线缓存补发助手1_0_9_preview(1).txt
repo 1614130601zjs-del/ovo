@@ -674,6 +674,8 @@
         text = text.replace(/<JSONPatch\b[^>]*>[\s\S]*?<\/JSONPatch\s*>/gi, protect);
         text = text.replace(/<!--[\s\S]*?-->/g, protect);
         text = text.replace(/<imgthink\b[^>]*>[\s\S]*?<\/imgthink\s*>/gi, protect);
+        // 图片提示词中的英文空格属于 prompt 内容，不作为段落分隔符.
+        text = text.replace(/(?:title|image)###.*?###/g, protect);
 
         const formatBody = body => {
 
@@ -715,6 +717,10 @@
             // story-record 与 content 并列时，也恢复其内部结构标题。
             text = text.replace(/(<story-record(?:\s[^>]*)?>)([\s\S]*?)(<\/story-record\s*>)/gi,
                 (whole, open, body, close) => open + formatBody(body) + close);
+        // ActionChoices 位于 content 外部，单独恢复其选项分隔。
+        text = text.replace(/(<ActionChoices\b[^>]*>)([\s\S]*?)(<\/ActionChoices\s*>)/gi,
+            (whole, open, body, close) => open + formatBody(body) + close);
+
         }
 
         return text.replace(/\u0000OVO_FMT_(\d+)\u0000/g, (_, index) => protectedParts[Number(index)] ?? "");
