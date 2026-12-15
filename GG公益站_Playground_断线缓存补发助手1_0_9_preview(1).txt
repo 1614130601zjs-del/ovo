@@ -659,7 +659,7 @@
 
     // 恢复缓存正文中的可读段落边界；只处理展示/复制文本，不改原始缓存。
     function restoreStructuredLineBreaks(input) {
-        let text = String(input ?? "");
+        let text = String(input ?? "").replace(/\r\n?/g, "\n");
         const protectedParts = [];
         const protect = value => {
             const key = "\u0000OVO_FMT_" + protectedParts.length + "\u0000";
@@ -667,59 +667,38 @@
             return key;
         };
 
-        // 代码块、JSONPatch 和 HTML 注释保持原样，避免破坏代码或补丁内容。
+        // 协议数据、代码和图片提示词不参与排版。
         const fence = String.fromCharCode(96).repeat(3);
         text = text.replace(new RegExp(fence + "[\\s\\S]*?" + fence, "g"), protect);
         text = text.replace(/~~~[\s\S]*?~~~/g, protect);
         text = text.replace(/<JSONPatch\b[^>]*>[\s\S]*?<\/JSONPatch\s*>/gi, protect);
         text = text.replace(/<!--[\s\S]*?-->/g, protect);
-        // 图片提示词中的英文空格属于 prompt 内容，不作为段落分隔符.
         text = text.replace(/(?:title|image)###.*?###/g, protect);
 
-        const formatBody = body => {
-            let value = body.replace(/\r\n?/g, "\n");
-
-            // 全角空格是段落边界；普通空格、Tab 和不换行空格恢复为独立行。
-            // title### / image### 提示词已在外层保护，不会被这里拆开。
-            value = value.replace(/　+/g, "\n\n");
-            value = value.replace(/[ \t\u00a0]+/g, "\n");
-            value = value.replace(/[ \t]*(#{1,6}\s*(?:Phase|Step)\b)/gi, "\n\n$1");
-            value = value.replace(/[ \t]*(【确定】)/g, "\n\n$1");
-            value = value.replace(/([。！？；])\s*(?=\d{1,2}[.、]\s*\S)/g, "$1\n");
-            value = value.replace(/[ \t]+(?=\d{1,2}[.、]\s*\S)/g, "\n");
-            return value.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
-        };
-
-        // 优先只格式化 <content> 正文；其他标签属性和外层结构保持不动。
-        const contentRe = /(<content(?:\s[^>]*)?>)([\s\S]*?)(<\/content\s*>)/gi;
-        let hasContent = false;
-        text = text.replace(contentRe, (whole, open, body, close) => {
-            hasContent = true;
-            return open + formatBody(body) + close;
-        });
-
-        if (!hasContent) {
-            const recordRe = /(<story-record(?:\s[^>]*)?>)([\s\S]*?)(<\/story-record\s*>)/gi;
-            let hasRecord = false;
-            text = text.replace(recordRe, (whole, open, body, close) => {
-                hasRecord = true;
-                return open + formatBody(body) + close;
+        // imgthink 只依据明确的编号锚点恢复被压成一行的结构；
+        // 不处理普通空格，已有的人工换行完整保留。
+        text = text.replace(/(<imgthink\b[^>]*>)([\s\S]*?)(<\/imgthink\s*>)/gi,
+            (whole, open, body, close) => {
+                let value = body;
+                value = value.replace(/[ \t\u00a0]+(?=(?:-0\.[01]|0\.5|0\.|1\.|2-8\.)\s*)/g, "\n");
+                value = value.replace(/[ \t]+(?=(?:世界观特化思考：|镜头预判：|角色类型：|服装：|画面构思：|世界观核心 Tag：))/g, "\n");
+                return open + value + close;
             });
-            if (!hasRecord) text = formatBody(text);
-        } else {
-            // story-record 与 content 并列时，也恢复其内部结构标题。
-            text = text.replace(/(<story-record(?:\s[^>]*)?>)([\s\S]*?)(<\/story-record\s*>)/gi,
-                (whole, open, body, close) => open + formatBody(body) + close);
-        // ActionChoices 位于 content 外部；仅在选项句末标点后遇到空格时换行。
+
+        // ActionChoices 的选项以中文句末标点和后续空格作为边界。
         text = text.replace(/(<ActionChoices\b[^>]*>)([\s\S]*?)(<\/ActionChoices\s*>)/gi,
             (whole, open, body, close) => {
                 const choices = body.replace(/([。！？])[ \t\u00a0]+(?=\S)/g, "$1\n");
-                return open + formatBody(choices) + close;
+                return open + choices + close;
             });
 
-        }
+        // 彩蛋消息只在明确的标记前断行，不改动每条消息内部的空格。
+        text = text.replace(/[ \t]*(?=(?:eggroom###|eggmsg###|eggend###))/g, "\n");
+        text = text.replace(/(eggroom###|eggmsg###|eggend###)/g, "\n$1");
+        text = text.replace(/\n{3,}/g, "\n\n");
 
-        return text.replace(/\u0000OVO_FMT_(\d+)\u0000/g, (_, index) => protectedParts[Number(index)] ?? "");
+        return text.replace(/\u0000OVO_FMT_(\d+)\u0000/g,
+            (_, index) => protectedParts[Number(index)] ?? "");
     }
 
     function getOutputText() {
