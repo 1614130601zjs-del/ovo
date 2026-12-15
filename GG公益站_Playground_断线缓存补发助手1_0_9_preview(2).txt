@@ -534,6 +534,10 @@
     // 这里按"正则可渲染"的结构还原；已经有换行的地方不会重复加（可重复执行）。
     function restoreBreaks(text) {
         let t = String(text || "");
+        // <story-record> 是酒馆原生可折叠思维链标签：只整理标签内部，保留完整开闭标签。
+        t = t.replace(/(<story-record(?:\\s[^>]*)?>)([\\s\\S]*?)(<\\/story-record\\s*>)/gi,
+            (m, open, inner, close) => open + formatPreludeSegments(inner) + close);
+
         if (!/<content>/.test(t)) return t;
 
         // 仅格式化 <content> 前的前置思维链；后续内容原样交给既有规则。
@@ -714,6 +718,8 @@
             t = stripTagBlocks(t, "blend");
             t = stripTagBlocks(t, "electric");
             t = stripTagBlocks(t, "rainchain");
+            // 酒馆原生可折叠的 story-record 思维链，纳入内置思维链识别。
+            t = stripTagBlocks(t, "story-record");
             // 自定义思维链作为独立并列检测项，复用与 blend/electric 相同的标签块过滤及未闭合兜底。
             if (f.customThinkingTag) {
                 const name = String(f.customThinkingTag).trim().replace(/^<\/?|\/?>(?:$)/g, "").trim();
