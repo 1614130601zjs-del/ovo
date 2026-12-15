@@ -681,9 +681,9 @@
 
             let value = body.replace(/\r\n?/g, "\n");
 
-            // 正文段落以两个全角空格缩进；将其恢复为段落换行。
-            // 任意空格都视为分隔符，恢复被压平的段落与选项边界。
-            value = value.replace(/[ \t\u00a0　]+/g, "\n");
+            // 全角空格表示段落边界（空一行）；普通空格、Tab 和不换行空格表示普通换行。
+            value = value.replace(/　+/g, "\n\n");
+            value = value.replace(/[ \t\u00a0]+/g, "\n");
 
 
             // 标题、阶段名和编号列表恢复为独立行。
