@@ -1779,6 +1779,10 @@ jobs:
                                   | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                           PixelFormat.TRANSLUCENT);
                   cardWindowLp.gravity = Gravity.TOP | Gravity.START;
+                  // 背景模糊（Android 12+）故意不在这里就打开：卡片自己还要再淡入 220ms，
+                  // 模糊要是跟窗口一起立刻生效，就会有一瞬间"背景已经糊了、卡片还没显示
+                  // 出来"，看着像是哪里卡了一下。等卡片淡入动画真正播完再开模糊；收起时
+                  // 同理先关模糊再开始淡出动画，见下面淡入结束的回调和 hidePopup() 开头。
                   cardWindowLp.x = cardTargetX + ballSize;
                   cardWindowLp.y = Math.max(0, lp.y - (int) (24 * d));
                   cardPopup = true;
@@ -1815,7 +1819,13 @@ jobs:
                           int maxY = Math.max(0, dm.heightPixels - h);
                           cardWindowLp.y = Math.max(0, Math.min(y, maxY));
                           try { wm.updateViewLayout(card, cardWindowLp); } catch (Exception ignored) {}
-                          card.animate().alpha(1f).translationX(0f).setDuration(220).start();
+                          card.animate().alpha(1f).translationX(0f).setDuration(220)
+                                  .withEndAction(new Runnable() {
+                                      @Override
+                                      public void run() {
+                                          if (popupRoot == card) setCardBlurEnabled(true);
+                                      }
+                                  }).start();
                       }
                   });
 
@@ -2001,9 +2011,22 @@ jobs:
                   }
               }
 
+              // 开关卡片窗口背后的系统模糊；Android 12 以下该标志无效果，调用安全无副作用。
+              private void setCardBlurEnabled(boolean enabled) {
+                  if (Build.VERSION.SDK_INT < 31 || cardWindowLp == null || popupRoot == null) return;
+                  if (enabled) {
+                      cardWindowLp.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+                      cardWindowLp.setBlurBehindRadius((int) (24 * getResources().getDisplayMetrics().density));
+                  } else {
+                      cardWindowLp.flags &= ~WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+                  }
+                  try { wm.updateViewLayout(popupRoot, cardWindowLp); } catch (Exception ignored) {}
+              }
+
               private void hidePopup() {
                   if (popupRoot == null || popupClosing) return;
                   if (cardPopup && ball != null && lp != null) {
+                      setCardBlurEnabled(false);
                       popupClosing = true;
                       final View card = popupRoot;
                       final int targetX = cardOriginX;
