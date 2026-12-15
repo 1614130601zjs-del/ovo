@@ -535,7 +535,7 @@
     function restoreBreaks(text) {
         let t = String(text || "");
         // <story-record> 是酒馆原生可折叠思维链标签：只整理标签内部，保留完整开闭标签。
-        t = t.replace(/(<story-record(?:\\s[^>]*)?>)([\\s\\S]*?)(<\\/story-record\\s*>)/gi,
+        t = t.replace(/(<story-record(?:\s[^>]*)?>)([\s\S]*?)(<\/story-record\s*>)/gi,
             (m, open, inner, close) => open + formatPreludeSegments(inner) + close);
 
         if (!/<content>/.test(t)) return t;
