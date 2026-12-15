@@ -673,7 +673,6 @@
         text = text.replace(/~~~[\s\S]*?~~~/g, protect);
         text = text.replace(/<JSONPatch\b[^>]*>[\s\S]*?<\/JSONPatch\s*>/gi, protect);
         text = text.replace(/<!--[\s\S]*?-->/g, protect);
-        text = text.replace(/<imgthink\b[^>]*>[\s\S]*?<\/imgthink\s*>/gi, protect);
         // 图片提示词中的英文空格属于 prompt 内容，不作为段落分隔符.
         text = text.replace(/(?:title|image)###.*?###/g, protect);
 
