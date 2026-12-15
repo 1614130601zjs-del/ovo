@@ -677,9 +677,12 @@
         text = text.replace(/(?:title|image)###.*?###/g, protect);
 
         const formatBody = body => {
-            // 只规范换行符，不把普通空格解释为段落边界。
-            // 正文中的空格可能属于英文、数字、标点间距或正常语句，不能全局替换。
             let value = body.replace(/\r\n?/g, "\n");
+
+            // 全角空格是段落边界；普通空格、Tab 和不换行空格恢复为独立行。
+            // title### / image### 提示词已在外层保护，不会被这里拆开。
+            value = value.replace(/　+/g, "\n\n");
+            value = value.replace(/[ \t\u00a0]+/g, "\n");
             value = value.replace(/[ \t]*(#{1,6}\s*(?:Phase|Step)\b)/gi, "\n\n$1");
             value = value.replace(/[ \t]*(【确定】)/g, "\n\n$1");
             value = value.replace(/([。！？；])\s*(?=\d{1,2}[.、]\s*\S)/g, "$1\n");
