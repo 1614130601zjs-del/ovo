@@ -678,20 +678,13 @@
         text = text.replace(/(?:title|image)###.*?###/g, protect);
 
         const formatBody = body => {
-
+            // 只规范换行符，不把普通空格解释为段落边界。
+            // 正文中的空格可能属于英文、数字、标点间距或正常语句，不能全局替换。
             let value = body.replace(/\r\n?/g, "\n");
-
-            // 全角空格表示段落边界（空一行）；普通空格、Tab 和不换行空格表示普通换行。
-            value = value.replace(/　+/g, "\n\n");
-            value = value.replace(/[ \t\u00a0]+/g, "\n");
-
-
-            // 标题、阶段名和编号列表恢复为独立行。
             value = value.replace(/[ \t]*(#{1,6}\s*(?:Phase|Step)\b)/gi, "\n\n$1");
             value = value.replace(/[ \t]*(【确定】)/g, "\n\n$1");
             value = value.replace(/([。！？；])\s*(?=\d{1,2}[.、]\s*\S)/g, "$1\n");
             value = value.replace(/[ \t]+(?=\d{1,2}[.、]\s*\S)/g, "\n");
-
             return value.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
         };
 
@@ -715,9 +708,12 @@
             // story-record 与 content 并列时，也恢复其内部结构标题。
             text = text.replace(/(<story-record(?:\s[^>]*)?>)([\s\S]*?)(<\/story-record\s*>)/gi,
                 (whole, open, body, close) => open + formatBody(body) + close);
-        // ActionChoices 位于 content 外部，单独恢复其选项分隔。
+        // ActionChoices 位于 content 外部；仅在选项句末标点后遇到空格时换行。
         text = text.replace(/(<ActionChoices\b[^>]*>)([\s\S]*?)(<\/ActionChoices\s*>)/gi,
-            (whole, open, body, close) => open + formatBody(body) + close);
+            (whole, open, body, close) => {
+                const choices = body.replace(/([。！？])[ \t\u00a0]+(?=\S)/g, "$1\n");
+                return open + formatBody(choices) + close;
+            });
 
         }
 
