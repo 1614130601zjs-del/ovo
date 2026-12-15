@@ -657,18 +657,53 @@
         return t;
     }
 
+    // 仅恢复结构化设定块的可读换行，不改写正文、标签属性或原始缓存。
+    function restoreStructuredLineBreaks(input) {
+        let text = String(input ?? "");
+        const open = /<story-record(?:\s[^>]*)?>/i.exec(text);
+        if (!open) return text;
+        const bodyStart = open.index + open[0].length;
+        const closeRe = /<\/story-record\s*>/ig;
+        closeRe.lastIndex = bodyStart;
+        const close = closeRe.exec(text);
+        if (!close) return text;
+
+        let body = text.slice(bodyStart, close.index);
+        const protectedParts = [];
+        const protect = value => {
+            const key = "\u0000OVO_FMT_" + protectedParts.length + "\u0000";
+            protectedParts.push(value);
+            return key;
+        };
+        body = body.replace(/<JSONPatch\b[^>]*>[\s\S]*?<\/JSONPatch\s*>/gi, protect);
+        body = body.replace(/[ \t]*(?=#{2,3}\s*(?:Phase|Step)\b)/g, "\n\n");
+        body = body.replace(/[ \t]*(?=【确定】)/g, "\n\n");
+        body = body.replace(/([。！？；])\s+(?=\d{1,2}[.、]\S)/g, "$1\n");
+        body = body.replace(/\n{3,}/g, "\n\n").replace(/^\s+|\s+$/g, "");
+        body = body.replace(/\u0000OVO_FMT_(\d+)\u0000/g, (_, index) => protectedParts[Number(index)] ?? "");
+        return text.slice(0, bodyStart) + "\n\n" + body + "\n\n" + text.slice(close.index);
+    }
+
     function getOutputText() {
         const cache = state.replayCache;
         if (!cache?.body) return null;
         const result = extractCachedText(cache.body);
         const rawLength = result.text.length;
-        if (!result.parsed || !state.filter.enabled) {
+        if (!result.parsed) {
             return Object.assign({}, result, { rawLength, filtered: false });
         }
-        const text = applyFilter(result.text, state.filter);
-        // 过滤后什么都没剩，说明规则不适用，退回原文避免复制出空内容
-        if (!text.trim()) return Object.assign({}, result, { rawLength, filtered: false });
-        return Object.assign({}, result, { text, rawLength, filtered: true });
+        let text = result.text;
+        let filtered = false;
+        if (state.filter.enabled) {
+            const filteredText = applyFilter(text, state.filter);
+            // 过滤后什么都没剩，说明规则不适用，退回原文避免复制出空内容。
+            if (filteredText.trim()) {
+                text = filteredText;
+                filtered = true;
+            }
+        }
+        text = restoreStructuredLineBreaks(text);
+        return Object.assign({}, result, { text, rawLength, filtered });
     }
 
     function saveFilter() {
