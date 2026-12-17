@@ -704,8 +704,29 @@
         return t;
     }
 
+    // 去掉 <act_curtain> 分幕外壳；相邻幕之间只有空白时一并丢弃，避免残留空行。
+    function stripActCurtainTags(text) {
+        const source = String(text || "");
+        const curtainRe = /<act_curtain\\b[^>]*>([\\s\\S]*?)<\\/act_curtain\\s*>/gi;
+        let output = "";
+        let lastIndex = 0;
+        let hasPreviousCurtain = false;
+        let match;
+        while ((match = curtainRe.exec(source))) {
+            const gap = source.slice(lastIndex, match.index);
+            if (!hasPreviousCurtain || gap.trim()) output += gap;
+            output += match[1].replace(/^[ \\t\\r\\n\\u3000]+|[ \\t\\r\\n\\u3000]+$/g, "");
+            lastIndex = curtainRe.lastIndex;
+            hasPreviousCurtain = true;
+        }
+        output += source.slice(lastIndex);
+        return output.replace(/<\\/?act_curtain\\b[^>]*>/gi, "");
+    }
+
     function applyFilter(text, f) {
-        let t = String(text);
+        let t = stripActCurtainTags(String(text));
+        // xxs_postscript 是附加信息块，缓存回传时不属于正文，整体剔除。
+        t = stripTagBlocks(t, "xxs_postscript");
         // 去掉思维链：<prelude>（以真实 <content> 为边界）和 <thinking>。受「去掉思考块」勾选控制。
         if (f.thinking) {
             t = repairPreludeBoundary(t);
