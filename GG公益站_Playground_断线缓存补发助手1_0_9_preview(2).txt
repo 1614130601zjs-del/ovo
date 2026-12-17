@@ -774,6 +774,12 @@
                 if (fixed !== result.text) result = Object.assign({}, result, { text: fixed, format: result.format + "+fmt", reflowed: true });
             } catch (_) {}
         }
+        // 结构性外壳始终解析，不受“只保留正文（精简）”开关控制。
+        if (result.parsed) {
+            result = Object.assign({}, result, {
+                text: stripTagBlocks(stripActCurtainTags(result.text), "xxs_postscript")
+            });
+        }
         const rawLength = result.text.length;
         if (!result.parsed || !state.filter.enabled) {
             return Object.assign({}, result, { rawLength, filtered: false });
